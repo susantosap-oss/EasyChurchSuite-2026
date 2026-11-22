@@ -6,6 +6,7 @@ import { StudioPanel } from './StudioPanel'
 import { FormatPanel } from './FormatPanel'
 import type { Slide, ServiceItem, SlideBackground, TextStyle, MediaControl, MediaStatus } from '../types'
 import type { RunningText } from '@/lib/outputBus'
+import type { BgLibrary } from '../center/BackgroundPanels'
 
 type BottomTab = 'format' | 'studio'
 
@@ -35,6 +36,7 @@ interface Props {
   onMediaStatus: (status: MediaStatus) => void
   onUpdateBackground: (bg: SlideBackground) => void
   onUpdateTextStyle: (style: Partial<TextStyle>) => void
+  bgLibrary: BgLibrary
 }
 
 export function RightPanel(props: Props) {
@@ -42,7 +44,7 @@ export function RightPanel(props: Props) {
   const {
     activeItem, liveBackground, liveTextStyle, liveSlide,
     liveMediaUrl, liveMediaType,
-    onUpdateBackground, onUpdateTextStyle, isEmpty, runningText, onRunningText, chromaKey, keyLive, subtitle, subtitleSize,
+    onUpdateBackground, onUpdateTextStyle, bgLibrary, isEmpty, runningText, onRunningText, chromaKey, keyLive, subtitle, subtitleSize,
     ...panelProps
   } = props
 
@@ -132,6 +134,7 @@ export function RightPanel(props: Props) {
               textStyle={activeItem.textStyle}
               onUpdateBackground={onUpdateBackground}
               onUpdateTextStyle={onUpdateTextStyle}
+              lib={bgLibrary}
             />
           )}
           {tab === 'studio' && (

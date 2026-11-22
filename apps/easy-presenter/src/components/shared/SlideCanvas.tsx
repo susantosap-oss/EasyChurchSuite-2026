@@ -1,10 +1,28 @@
 'use client'
 
-import { useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { SlideBackground, TextStyle, VerticalPosition } from '../types'
 import { AnimatedText, hasTextAnimation } from './AnimatedText'
 
 const DESIGN_WIDTH = 1920
+
+const FILL: CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }
+const BG_FILE_PREFIX = '/api/backgrounds/file/'
+
+/**
+ * Thumbnail of a background video: a server-made JPEG still instead of a <video> element.
+ * Each <video> holds a decoder; a grid full of them turned the operator window black on
+ * low-end PCs. Falls back to a paused <video> when no still can be made (no FFmpeg, blob URL).
+ */
+function VideoThumb({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false)
+  if (url.startsWith(BG_FILE_PREFIX) && !failed) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={`/api/backgrounds/thumb/${url.slice(BG_FILE_PREFIX.length)}`} alt="" loading="lazy" decoding="async"
+      onError={() => setFailed(true)} style={FILL} />
+  }
+  return <video src={`${url}#t=0.5`} preload="metadata" muted playsInline style={FILL} />
+}
 /** Auto-fit never shrinks text below this share of the chosen font size */
 const MIN_FIT = 0.4
 
@@ -77,11 +95,9 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
     thumbnail ? 'ec-static' : '',
   ].filter(Boolean).join(' ')
 
-  // Thumbnails: paused first frame instead of a decoding, looping video
-  const videoProps = thumbnail
-    ? { preload: 'metadata' as const, muted: true, playsInline: true }
-    : { autoPlay: true, loop: true, muted: true, playsInline: true }
-  const videoSrc = (url: string) => (thumbnail ? `${url}#t=0.5` : url)
+  // Thumbnails use <VideoThumb> (a still picture); only live canvases play the video
+  const videoProps = { autoPlay: true, loop: true, muted: true, playsInline: true }
+  const videoSrc = (url: string) => url
 
   const bgInline: CSSProperties = (() => {
     switch (background.type) {
@@ -152,7 +168,8 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
       )}
 
       {/* Video background */}
-      {background.type === 'video' && background.videoUrl && (
+      {background.type === 'video' && background.videoUrl && thumbnail && <VideoThumb url={background.videoUrl} />}
+      {background.type === 'video' && background.videoUrl && !thumbnail && (
         <video
           src={videoSrc(background.videoUrl)}
           {...videoProps}
@@ -169,7 +186,7 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
             alt=""
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
           />
-        ) : (
+        ) : thumbnail ? <VideoThumb url={background.animatedCustomUrl} /> : (
           <video
             src={videoSrc(background.animatedCustomUrl)}
             {...videoProps}

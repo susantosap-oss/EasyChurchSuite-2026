@@ -2,11 +2,11 @@
 
 import { useState } from 'react'
 import type {
-  SlideBackground, TextStyle,
+  SlideBackground, TextStyle, BgEntry,
   AnimatedBgType, VerticalPosition, TextAlignMode,
 } from '../types'
 import { FontPickerModal } from '../shared/FontPickerModal'
-import { uploadBackgroundFile } from '../center/BackgroundPanels'
+import { BgThumb, type BgLibrary } from '../center/BackgroundPanels'
 
 export const SOLID_PRESETS = [
   '#0a0f1a', '#000000', '#0f172a', '#1e0a3c', '#0a1a0a',
@@ -45,6 +45,61 @@ interface Props {
   textStyle: TextStyle
   onUpdateBackground: (bg: SlideBackground) => void
   onUpdateTextStyle: (style: Partial<TextStyle>) => void
+  /** Shared background library — uploads here are added to it (and listed below to pick again) */
+  lib: BgLibrary
+}
+
+type PickKind = 'image' | 'video' | 'animated'
+
+const isGifUrl = (u?: string) => !!u && /\.gif($|[?#])/i.test(decodeURIComponent(u))
+
+/** Library uploads that fit a Format type: Image = pictures, Video = videos, Anim. = videos + GIFs */
+function fitsKind(e: BgEntry, kind: PickKind): boolean {
+  if (e.group !== 'media') return false
+  const b = e.background
+  if (kind === 'image') return b.type === 'image' && !isGifUrl(b.imageUrl)
+  if (kind === 'video') return b.type === 'video'
+  return b.type === 'video' || (b.type === 'image' && isGifUrl(b.imageUrl))
+}
+
+/** Upload button (multi-select) + grid of what is already in the library for this type */
+function LibraryPicker({ lib, kind, accept, label, isActive, onPick }: {
+  lib: BgLibrary; kind: PickKind; accept: string; label: string
+  isActive: (e: BgEntry) => boolean
+  onPick: (e: BgEntry) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const items = lib.library.filter(e => fitsKind(e, kind))
+  return (
+    <div className="space-y-1.5">
+      <label className="flex items-center justify-center gap-2 py-2 rounded-lg cursor-pointer"
+        style={{ background: '#1e2535', border: '1px dashed #2a3347', color: '#94a3b8', opacity: busy ? 0.6 : 1 }}>
+        {busy ? 'Memproses…' : label}
+        <input type="file" multiple accept={accept} className="hidden" disabled={busy}
+          onChange={async e => {
+            const files = Array.from(e.target.files ?? [])
+            e.target.value = ''
+            if (!files.length) return
+            setBusy(true)
+            try {
+              const added = (await lib.addUploads(files)).filter(a => fitsKind(a, kind))
+              if (added[0]) onPick(added[0])
+            } finally { setBusy(false) }
+          }} />
+      </label>
+      {items.length > 0 && (
+        <div className="grid grid-cols-3 gap-1 max-h-32 overflow-y-auto pr-0.5">
+          {items.map(e => (
+            <button key={e.id} onClick={() => onPick(e)} title={e.name}
+              className="rounded overflow-hidden"
+              style={{ border: `2px solid ${isActive(e) ? '#3b82f6' : '#2a3347'}` }}>
+              <BgThumb bg={e.background} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function SL({ children }: { children: string }) {
@@ -58,7 +113,7 @@ function SL({ children }: { children: string }) {
   )
 }
 
-export function FormatPanel({ background, textStyle, onUpdateBackground, onUpdateTextStyle }: Props) {
+export function FormatPanel({ background, textStyle, onUpdateBackground, onUpdateTextStyle, lib }: Props) {
   const bgType = background.type
   const hasEdgeOffset = ['top','upper','lower','bottom'].includes(textStyle.verticalPosition)
   const [showFontPicker, setShowFontPicker] = useState(false)
@@ -134,15 +189,10 @@ export function FormatPanel({ background, textStyle, onUpdateBackground, onUpdat
         {/* Image */}
         {bgType === 'image' && (
           <div className="space-y-2">
-            <label className="flex items-center justify-center gap-2 py-2 rounded-lg cursor-pointer"
-              style={{ background: '#1e2535', border: '1px dashed #2a3347', color: '#64748b' }}>
-              Pilih Gambar (JPG/PNG/WEBP)
-              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
-                onChange={async e => {
-                  const f = e.target.files?.[0]
-                  if (f) onUpdateBackground({ ...background, imageUrl: (await uploadBackgroundFile(f)).url })
-                }} />
-            </label>
+            <LibraryPicker lib={lib} kind="image" accept="image/jpeg,image/png,image/webp"
+              label="+ Import Gambar (JPG/PNG/WEBP, bisa banyak)"
+              isActive={e => e.background.imageUrl === background.imageUrl}
+              onPick={e => onUpdateBackground({ ...background, imageUrl: e.background.imageUrl })} />
             {background.imageUrl && (
               <div className="relative rounded-lg overflow-hidden" style={{ paddingTop: '56.25%' }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -157,15 +207,10 @@ export function FormatPanel({ background, textStyle, onUpdateBackground, onUpdat
         {/* Video */}
         {bgType === 'video' && (
           <div className="space-y-2">
-            <label className="flex items-center justify-center gap-2 py-2 rounded-lg cursor-pointer"
-              style={{ background: '#1e2535', border: '1px dashed #2a3347', color: '#64748b' }}>
-              Pilih Video (MP4, WebM, AVI, MPG)
-              <input type="file" accept="video/*" className="hidden"
-                onChange={async e => {
-                  const f = e.target.files?.[0]
-                  if (f) onUpdateBackground({ ...background, videoUrl: (await uploadBackgroundFile(f)).url })
-                }} />
-            </label>
+            <LibraryPicker lib={lib} kind="video" accept="video/*"
+              label="+ Import Video (MP4, WebM, AVI, MPG, bisa banyak)"
+              isActive={e => e.background.videoUrl === background.videoUrl}
+              onPick={e => onUpdateBackground({ ...background, videoUrl: e.background.videoUrl })} />
             {background.videoUrl && (
               <video src={background.videoUrl} autoPlay loop muted playsInline
                 className="w-full rounded-lg"
@@ -197,27 +242,20 @@ export function FormatPanel({ background, textStyle, onUpdateBackground, onUpdat
               ))}
             </div>
 
-            {/* Custom animated upload */}
-            <label
-              className="flex items-center justify-center gap-1.5 py-2 rounded-lg cursor-pointer"
-              style={{
-                background: background.animated === 'custom' ? '#1e2535' : 'transparent',
-                border: `1px ${background.animated === 'custom' ? 'solid #3b82f6' : 'dashed #2a3347'}`,
-                color: background.animated === 'custom' ? '#93c5fd' : '#64748b',
-              }}>
-              <span className="text-sm font-bold leading-none">+</span>
-              <span className="text-[9px]">Upload Custom (MP4/WebM/GIF)</span>
-              <input type="file" accept="video/*,.gif,image/gif" className="hidden"
-                onChange={async e => {
-                  const f = e.target.files?.[0]
-                  if (f) onUpdateBackground({
-                    ...background,
-                    animated: 'custom',
-                    animatedCustomUrl: (await uploadBackgroundFile(f)).url,
-                    animatedCustomType: f.type === 'image/gif' ? 'gif' : 'video',
-                  })
-                }} />
-            </label>
+            {/* Custom animated: import (multi) + pick from library */}
+            <p className="text-[9px] font-semibold" style={{ color: background.animated === 'custom' ? '#93c5fd' : '#94a3b8' }}>
+              Custom (video / GIF)
+            </p>
+            <LibraryPicker lib={lib} kind="animated" accept="video/*,.gif,image/gif"
+              label="+ Import Custom (MP4/WebM/GIF, bisa banyak)"
+              isActive={e => background.animated === 'custom' &&
+                (e.background.videoUrl ?? e.background.imageUrl) === background.animatedCustomUrl}
+              onPick={e => onUpdateBackground({
+                ...background,
+                animated: 'custom',
+                animatedCustomUrl: e.background.type === 'video' ? e.background.videoUrl : e.background.imageUrl,
+                animatedCustomType: e.background.type === 'video' ? 'video' : 'gif',
+              })} />
 
             {background.animated === 'custom' && background.animatedCustomUrl && (
               <>

@@ -8,8 +8,10 @@ import { useCallback, useEffect, useState } from 'react'
  * The layout is designed for a 1536×864 work area (1920×1080 at 125% Windows scaling).
  * Larger / higher-resolution work areas (e.g. 1920×1080 at 100%, 2560×1440, 4K) are zoomed
  * up so panels, text and thumbnails keep the same proportions instead of turning tiny.
- * Smaller screens are NOT zoomed down — the panels have minimum sizes and scroll instead,
- * so text never becomes unreadable.
+ * Smaller windows (1366×768, or 1920×1080 at 150% = 1280×720 — common on church PCs) are
+ * zoomed DOWN until the whole layout fits without scrolling, never below AUTO_MIN.
+ * FIT_H is the window height the layout needs at 100% (a maximized window on the 1536×864
+ * design screen, minus taskbar and title bar).
  *
  * The operator can override it: Ctrl + = / Ctrl + − (step 10%), Ctrl + 0 = back to automatic.
  * The choice is stored per PC (localStorage) because it depends on that PC's monitor.
@@ -20,7 +22,9 @@ import { useCallback, useEffect, useState } from 'react'
 
 const DESIGN_W = 1536
 const DESIGN_H = 864
+const FIT_H = 780
 const AUTO_MAX = 2
+const AUTO_MIN = 0.65
 const MANUAL_MIN = 0.7
 const MANUAL_MAX = 2
 const STEP = 0.1
@@ -32,8 +36,12 @@ const round = (n: number) => Math.round(n * 20) / 20   // 5% steps
 
 function autoScale(): number {
   if (typeof window === 'undefined') return 1
-  const z = Math.min(window.innerWidth / DESIGN_W, window.innerHeight / DESIGN_H)
-  return round(Math.min(AUTO_MAX, Math.max(1, z)))
+  const w = window.innerWidth, h = window.innerHeight
+  const up = Math.min(w / DESIGN_W, h / DESIGN_H)
+  if (up >= 1) return round(Math.min(AUTO_MAX, up))
+  // Shrink only when the window is really smaller than the layout; round DOWN so it always fits
+  const down = Math.min(1, w / DESIGN_W, h / FIT_H)
+  return Math.max(AUTO_MIN, Math.floor(down * 20) / 20)
 }
 
 function readMode(): UiScaleMode {

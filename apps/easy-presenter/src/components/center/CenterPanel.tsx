@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useRef, useEffect } from 'react'
-import type { ServiceItem, TextStyle, TextAnimation, MediaControl, MediaStatus } from '../types'
+import type { ServiceItem, TextStyle, TextAnimation, MediaControl, MediaStatus, SlideBackground } from '../types'
 import { pickedBackground, songIdOf } from '../types'
 import { SlideGrid } from './SlideGrid'
 import { SlideCanvas } from '../shared/SlideCanvas'
@@ -33,6 +33,8 @@ interface Props {
   mediaControl: MediaControl
   mediaStatus: MediaStatus
   onMediaControl: (patch: Partial<MediaControl>) => void
+  /** Store a background as the Settings default for new songs / scripture */
+  onSaveDefaultBackground: (kind: 'song' | 'scripture', bg: SlideBackground) => Promise<void>
 }
 
 const TYPE_BADGE: Record<string, { label: string; color: string }> = {
@@ -45,7 +47,7 @@ const TYPE_BADGE: Record<string, { label: string; color: string }> = {
 export function CenterPanel({
   item, activeSlideId, liveSlideId, isLive,
   onSelectSlide, onGoLiveSlide, onClearLive, isClearLive, onEditSlide, onEditSong, onUpdateSlide, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
-  mediaControl, mediaStatus, onMediaControl,
+  mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground,
 }: Props) {
   const badge        = TYPE_BADGE[item.type] ?? TYPE_BADGE.announcement!
   const hasOverrides = item.slides.some(s => s.backgroundOverride || s.textStyleOverride)
@@ -377,6 +379,8 @@ export function CenterPanel({
             isLive={isSongLive}
             onUpdate={onUpdateItem}
             onUploadFiles={bgLibrary.addUploads}
+            defaultLabel="Alkitab"
+            onSaveDefault={bg => onSaveDefaultBackground('scripture', bg)}
           />
           <BackgroundLibraryPanel
             lib={bgLibrary}
@@ -515,6 +519,7 @@ export function CenterPanel({
                       isLive={isSongLive}
                       onUpdate={onUpdateItem}
                       onUploadFiles={bgLibrary.addUploads}
+                      {...(isSong ? { defaultLabel: 'Lagu', onSaveDefault: (bg: SlideBackground) => onSaveDefaultBackground('song', bg) } : {})}
                     />
                   )}
                   {/* Kept mounted (hidden) so auto-advance and the T key keep working on the other tab */}

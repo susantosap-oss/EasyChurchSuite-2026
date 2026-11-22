@@ -81,6 +81,12 @@ export function UnifiedLayout() {
   const { settings: appSettings, save: saveAppSettings } = useAppSettings()
   const [showSettings, setShowSettings]   = useState(false)
   const ui = useUiScale()
+
+  /** "★ Simpan Default" in the Background Playlist → Settings → Background (Display 1) */
+  const saveDefaultBackground = useCallback((kind: 'song' | 'scripture', bg: SlideBackground) => {
+    const key = kind === 'song' ? 'songBackground' : 'scriptureBackground'
+    return saveAppSettings({ ...appSettings, display1: { ...appSettings.display1, [key]: { ...bg } } })
+  }, [appSettings, saveAppSettings])
   const [scaleToast, setScaleToast]       = useState(false)
   useEffect(() => {
     if (!ui.changedAt) return
@@ -749,6 +755,7 @@ ${name}` }],
           mediaControl={mediaControl}
           mediaStatus={mediaStatus}
           onMediaControl={updateMediaControl}
+          onSaveDefaultBackground={saveDefaultBackground}
         />
         )}
 
@@ -775,6 +782,7 @@ ${name}` }],
           mediaControl={mediaControl}
           onMediaStatus={handleMediaStatus}
           onUpdateBackground={updateBackground}
+          bgLibrary={bgLibrary}
           onUpdateTextStyle={updateTextStyle}
         />
       </div>

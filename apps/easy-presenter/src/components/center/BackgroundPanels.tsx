@@ -172,7 +172,7 @@ const THUMB_TS = {
   color: '#fff', shadow: false, outline: false, outlineColor: '#000', lineHeight: 1.4,
 }
 
-function BgThumb({ bg }: { bg: SlideBackground }) {
+export function BgThumb({ bg }: { bg: SlideBackground }) {
   return (
     <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%' }}>
       <div className="absolute inset-0">
@@ -208,12 +208,24 @@ interface PlaylistProps {
   title?: React.ReactNode
   /** Fill the parent instead of taking the 25 share of the center column */
   embedded?: boolean
+  /** Store the active playlist background as the default for new items of this kind (Settings) */
+  onSaveDefault?: (bg: SlideBackground) => Promise<void>
+  /** What the default applies to, e.g. "Alkitab" */
+  defaultLabel?: string
 }
 
 export function BackgroundPlaylistPanel({
-  playlist, activeBgId, isLive, onUpdate, onUploadFiles, title, embedded = false,
+  playlist, activeBgId, isLive, onUpdate, onUploadFiles, title, embedded = false, onSaveDefault, defaultLabel,
 }: PlaylistProps) {
   const [dropAt, setDropAt] = useState<number | null>(null)
+  const [saved, setSaved]   = useState<'ok' | 'err' | null>(null)
+  const activeEntry = playlist.find(e => e.id === activeBgId)
+
+  const saveDefault = async () => {
+    if (!activeEntry || !onSaveDefault) return
+    try { await onSaveDefault(activeEntry.background); setSaved('ok') } catch { setSaved('err') }
+    setTimeout(() => setSaved(null), 2000)
+  }
 
   const handleDrop = async (e: React.DragEvent, at: number) => {
     e.preventDefault()
@@ -267,6 +279,21 @@ export function BackgroundPlaylistPanel({
             color: activeBgId ? '#94a3b8' : '#2d3748',
           }}
         >↺ Default</button>
+        {onSaveDefault && (
+          <button
+            onClick={saveDefault}
+            disabled={!activeEntry}
+            title={activeEntry
+              ? `Jadikan "${activeEntry.name}" background default ${defaultLabel ?? ''} (Settings → Background) untuk item baru`
+              : 'Pilih background di playlist dulu'}
+            className="text-[9px] px-2 py-0.5 rounded"
+            style={{
+              background: saved === 'ok' ? '#15803d' : saved === 'err' ? '#7f1d1d' : '#1e2535',
+              border: '1px solid #2a3347',
+              color: activeEntry ? '#e2e8f0' : '#2d3748',
+            }}
+          >{saved === 'ok' ? '✓ Tersimpan' : saved === 'err' ? 'Gagal' : `★ Simpan Default${defaultLabel ? ` ${defaultLabel}` : ''}`}</button>
+        )}
       </PanelHeader>
 
       <div
@@ -333,14 +360,22 @@ export function BackgroundPlaylistPanel({
 
 // ── Background Library (source list, drag from here) ──
 
-type LibFilter = 'all' | BgEntry['group']
+type LibFilter = 'all' | 'image' | 'video' | 'animated' | 'gradient' | 'solid'
 const FILTERS: { id: LibFilter; label: string }[] = [
   { id: 'all',      label: 'Semua' },
-  { id: 'media',    label: 'Media' },
+  { id: 'image',    label: 'Image' },
+  { id: 'video',    label: 'Video' },
   { id: 'animated', label: 'Animasi' },
   { id: 'gradient', label: 'Gradient' },
   { id: 'solid',    label: 'Solid' },
 ]
+
+/** Uploads are one 'media' group on disk; the filter splits them by picture / video */
+function matchesFilter(e: BgEntry, f: LibFilter): boolean {
+  if (f === 'all') return true
+  if (f === 'image' || f === 'video') return e.group === 'media' && e.background.type === f
+  return e.group === f
+}
 
 interface LibraryProps {
   lib: BgLibrary
@@ -351,7 +386,7 @@ export function BackgroundLibraryPanel({ lib, onAddToPlaylist }: LibraryProps) {
   const [filter, setFilter]       = useState<LibFilter>('all')
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const items = filter === 'all' ? lib.library : lib.library.filter(e => e.group === filter)
+  const items = filter === 'all' ? lib.library : lib.library.filter(e => matchesFilter(e, filter))
 
   return (
     <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: '15 1 0', minHeight: 110 }}>
@@ -380,9 +415,10 @@ export function BackgroundLibraryPanel({ lib, onAddToPlaylist }: LibraryProps) {
             const files = Array.from(e.target.files ?? [])
             if (fileRef.current) fileRef.current.value = ''
             setUploading(true)
-            await lib.addUploads(files)
+            const added = await lib.addUploads(files)
             setUploading(false)
-            setFilter('media')
+            if (added.length) setFilter(added.every(a => a.background.type === 'video') ? 'video'
+              : added.every(a => a.background.type === 'image') ? 'image' : 'all')
           }}
         />
       </PanelHeader>

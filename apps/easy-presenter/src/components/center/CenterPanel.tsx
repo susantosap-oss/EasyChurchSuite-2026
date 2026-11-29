@@ -21,7 +21,8 @@ interface Props {
   isLive: boolean                        // global live state
   onSelectSlide: (id: string) => void   // single click — preview only
   onGoLiveSlide: (id: string) => void   // double click / Ctrl+L — go live
-  onClearLive: () => void               // Ctrl+C — clear text, keep background
+  onGoLiveBackground: (bgId: string) => void  // double click in Background Playlist — background on air
+  onClearLive: () => void               // Ctrl+C — clear text / page, keep background
   isClearLive: boolean                  // current clear-text state
   onEditSlide: (slideId: string) => void
   onEditSong: () => void                 // whole song text (Edit Lagu)
@@ -46,7 +47,7 @@ const TYPE_BADGE: Record<string, { label: string; color: string }> = {
 
 export function CenterPanel({
   item, activeSlideId, liveSlideId, isLive,
-  onSelectSlide, onGoLiveSlide, onClearLive, isClearLive, onEditSlide, onEditSong, onUpdateSlide, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
+  onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, onEditSlide, onEditSong, onUpdateSlide, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
   mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground,
 }: Props) {
   const badge        = TYPE_BADGE[item.type] ?? TYPE_BADGE.announcement!
@@ -140,8 +141,8 @@ export function CenterPanel({
 
       // Song-only shortcuts
       if (isSong && e.ctrlKey && e.key === 'l') { e.preventDefault(); onGoLiveSlide(activeSlideId); return }
-      // Clear text (background stays) — songs and scripture
-      if ((isSong || isScripture) && e.ctrlKey && e.key === 'c') { e.preventDefault(); onClearLive(); return }
+      // Clear text / page (background stays) — songs, scripture and presentation decks
+      if ((isSong || isScripture || isDeck) && e.ctrlKey && e.key === 'c') { e.preventDefault(); onClearLive(); return }
 
       if (e.ctrlKey || e.altKey || e.metaKey) return
 
@@ -185,7 +186,7 @@ export function CenterPanel({
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMedia, isSong, isScripture, activeSlideId, isSongLive, item.slides, onGoLiveSlide, onSelectSlide, onClearLive, item.bgPlaylist, item.activeBgId, onUpdateItem])
+  }, [isMedia, isSong, isScripture, isDeck, activeSlideId, isSongLive, item.slides, onGoLiveSlide, onSelectSlide, onClearLive, item.bgPlaylist, item.activeBgId, onUpdateItem])
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden min-w-0" style={{ background: '#0f1117' }}>
@@ -234,18 +235,20 @@ export function CenterPanel({
           </span>
         )}
 
-        {/* Clear Text — songs and scripture */}
-        {(isSong || isScripture) && (
+        {/* Clear Text — songs and scripture; Clear Slide — presentation decks */}
+        {(isSong || isScripture || isDeck) && (
           <button
             onClick={onClearLive}
-            title="Clear teks output, background tetap (Ctrl+C)"
+            title={isDeck
+              ? 'Clear slide: layar menampilkan background playlist (Ctrl+C) — klik 2× slide untuk tayang lagi'
+              : 'Clear teks output, background tetap (Ctrl+C)'}
             className="text-xs px-2.5 py-1 rounded flex-shrink-0 transition-colors"
             style={{
               background: isClearLive ? '#7c2d12' : '#1e1215',
               color:      isClearLive ? '#fed7aa' : '#f87171',
               border:     `1px solid ${isClearLive ? '#c2410c' : '#3b1515'}`,
             }}
-          >{isClearLive ? '▣ Cleared' : '▣ Clear'}</button>
+          >{isClearLive ? '▣ Cleared' : isDeck ? '▣ Clear Slide' : '▣ Clear'}</button>
         )}
 
         {/* Go Live shortcut hint + button */}
@@ -378,6 +381,7 @@ export function CenterPanel({
             activeBgId={item.activeBgId}
             isLive={isSongLive}
             onUpdate={onUpdateItem}
+            onGoLive={onGoLiveBackground}
             onUploadFiles={bgLibrary.addUploads}
             defaultLabel="Alkitab"
             onSaveDefault={bg => onSaveDefaultBackground('scripture', bg)}
@@ -486,6 +490,23 @@ export function CenterPanel({
             />
           </div>
 
+          {/* ── PRESENTATION DECK: background shown while the deck is cleared (Ctrl+C) ── */}
+          {isDeck && (<>
+            <BackgroundPlaylistPanel
+              playlist={item.bgPlaylist ?? []}
+              activeBgId={item.activeBgId}
+              isLive={isSongLive && isClearLive}
+              onUpdate={onUpdateItem}
+              onGoLive={onGoLiveBackground}
+              onUploadFiles={bgLibrary.addUploads}
+              hint="Tampil saat Clear Slide (Ctrl+C) · 2× = tayangkan background"
+            />
+            <BackgroundLibraryPanel
+              lib={bgLibrary}
+              onAddToPlaylist={entry => onUpdateItem({ bgPlaylist: playlistInsert(item.bgPlaylist ?? [], entry) })}
+            />
+          </>)}
+
           {!isDeck && (<>
           {/* ── BACKGROUND PLAYLIST | TAP TEMPO — 25 ── */}
           <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: '25 1 0', minHeight: 140 }}>
@@ -518,6 +539,7 @@ export function CenterPanel({
                       activeBgId={item.activeBgId}
                       isLive={isSongLive}
                       onUpdate={onUpdateItem}
+                      onGoLive={onGoLiveBackground}
                       onUploadFiles={bgLibrary.addUploads}
                       {...(isSong ? { defaultLabel: 'Lagu', onSaveDefault: (bg: SlideBackground) => onSaveDefaultBackground('song', bg) } : {})}
                     />

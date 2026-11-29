@@ -203,6 +203,10 @@ interface PlaylistProps {
   activeBgId: string | undefined
   isLive: boolean
   onUpdate: (patch: PlaylistPatch) => void
+  /** Double click on a tile: put this background on air (without text when the item is not live yet) */
+  onGoLive?: (id: string) => void
+  /** Replaces the usage hint in the header */
+  hint?: string
   onUploadFiles: (files: File[]) => Promise<BgEntry[]>
   /** Replaces the "Background Playlist" title (e.g. with tabs) */
   title?: React.ReactNode
@@ -215,7 +219,7 @@ interface PlaylistProps {
 }
 
 export function BackgroundPlaylistPanel({
-  playlist, activeBgId, isLive, onUpdate, onUploadFiles, title, embedded = false, onSaveDefault, defaultLabel,
+  playlist, activeBgId, isLive, onUpdate, onGoLive, hint, onUploadFiles, title, embedded = false, onSaveDefault, defaultLabel,
 }: PlaylistProps) {
   const [dropAt, setDropAt] = useState<number | null>(null)
   const [saved, setSaved]   = useState<'ok' | 'err' | null>(null)
@@ -261,7 +265,9 @@ export function BackgroundPlaylistPanel({
   return (
     <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: embedded ? '1 1 0' : '25 1 0', minHeight: embedded ? 0 : 140 }}>
       <PanelHeader title={title ?? 'Background Playlist'}>
-        <span className="text-[9px]" style={{ color: '#94a3b8' }}>Klik = ganti background live · Shift+←/→</span>
+        <span className="text-[9px] truncate" style={{ color: '#94a3b8' }}>
+          {hint ?? `Klik = ganti background${onGoLive ? ' · 2× = Live background (tanpa teks)' : ''} · Shift+←/→`}
+        </span>
         <div className="flex-1" />
         {activeBgId && (
           <span className="text-[9px] px-1.5 py-0.5 rounded font-bold"
@@ -324,6 +330,8 @@ export function BackgroundPlaylistPanel({
                   onDragOver={e => { e.stopPropagation(); allowDrop(e, idx) }}
                   onDrop={e => handleDrop(e, idx)}
                   onClick={() => onUpdate({ activeBgId: entry.id })}
+                  onDoubleClick={onGoLive ? () => onGoLive(entry.id) : undefined}
+                  title={onGoLive ? `${entry.name} — klik 2× untuk Live` : entry.name}
                   className="relative rounded-lg overflow-hidden cursor-pointer group"
                   style={{
                     border:    active ? `2px solid ${isLive ? '#dc2626' : '#3b82f6'}` : '2px solid #2a3347',

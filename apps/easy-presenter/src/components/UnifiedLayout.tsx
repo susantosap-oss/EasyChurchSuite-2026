@@ -123,8 +123,8 @@ export function UnifiedLayout() {
   const rawLiveSlide: Slide | null = quickSlide
     ? { id: '__quick__', label: quickSlide.label, text: quickSlide.text }
     : baseLiveSlide
-  // Clear text: empty text, the background stays on screen (quick verses too)
-  const effectiveLiveSlide: Slide | null = rawLiveSlide && (isClearText ? { ...rawLiveSlide, text: '' } : withReference(rawLiveSlide))
+  // Clear: empty text and no presentation page — the background stays on screen (quick verses too)
+  const effectiveLiveSlide: Slide | null = rawLiveSlide && (isClearText ? { ...rawLiveSlide, text: '', image: undefined } : withReference(rawLiveSlide))
 
   const quickItem = items.find(i => i.id === '__quick__')
 
@@ -134,7 +134,8 @@ export function UnifiedLayout() {
     // Operator-picked background from the playlist wins (songs, announcements, scripture)
     const bgItem = liveItem ?? activeItem
     const picked = pickedBackground(bgItem)
-    if (picked && bgItem.type !== 'media') return picked
+    // Presentation decks: pages stay on black; the playlist background shows while the deck is cleared
+    if (picked && (bgItem.type !== 'media' || (isClearText && bgItem.mediaType === 'slides'))) return picked
     const ls = liveSlide ?? activeSlide
     return ls?.backgroundOverride ?? liveItem?.background ?? activeItem.background
   })()
@@ -310,6 +311,22 @@ ${name}` }],
     setIsLive(true)
     setIsBlank(false)
     setIsClearText(false)
+    setQuickSlide(null)
+  }
+
+  /**
+   * Double click in the Background Playlist: when the item is not on air yet, put only that background
+   * on air (text / page cleared) — a double click on a slide brings the text back. On an item that is
+   * already live the background just changes (same as a single click), the text stays.
+   */
+  const handleGoLiveBackground = (bgId: string) => {
+    if (isEmpty) return
+    updateItem({ activeBgId: bgId })
+    if (isLive && !isBlank && liveItem?.id === activeItem.id) return
+    setLiveSlideId(activeSlide.id)
+    setIsLive(true)
+    setIsBlank(false)
+    setIsClearText(true)
     setQuickSlide(null)
   }
 
@@ -564,6 +581,9 @@ ${name}` }],
     return slide && nextItem ? { label: slide.label || nextItem.title, text: scriptureText(nextItem.type, slide) || nextItem.title } : null
   })()
 
+  // Songs, scripture, announcements and presentation decks have a Background Playlist
+  const hasBgPlaylist = !isEmpty && (activeItem.type !== 'media' || activeItem.mediaType === 'slides')
+
   const remoteSnapshot: RemoteSnapshot = {
     isLive, isBlank, isClear: isClearText,
     live: rawLiveSlide ? {
@@ -586,12 +606,12 @@ ${name}` }],
     liveDeck: isLive && liveItem?.id.startsWith(DECK_PREFIX)
       ? { id: liveItem.id.slice(DECK_PREFIX.length), page: Math.max(0, liveItem.slides.findIndex(s => s.id === liveSlideId)) }
       : null,
-    liveImage: isLive && !isBlank ? (rawLiveSlide?.image ?? (liveMediaType === 'image' ? liveMediaUrl ?? null : null)) : null,
+    liveImage: isLive && !isBlank && !isClearText ? (rawLiveSlide?.image ?? (liveMediaType === 'image' ? liveMediaUrl ?? null : null)) : null,
     textAnim: isEmpty || activeItem.type === 'media' ? null : {
       presets: TEXT_ANIM_PRESETS.map(p => p.name),
       current: presetNameOf(activeItem.textStyle.animation),
     },
-    bgPlaylist: isEmpty || activeItem.type === 'media' ? null : {
+    bgPlaylist: !hasBgPlaylist ? null : {
       entries: (activeItem.bgPlaylist ?? []).map(remoteBg),
       activeId: activeItem.activeBgId ?? null,
     },
@@ -655,7 +675,7 @@ ${name}` }],
       }
       case 'bg': {
         // Same as clicking a tile in Background Playlist (live when the item is on air)
-        if (isEmpty || activeItem.type === 'media') break
+        if (!hasBgPlaylist) break
         if (cmd.id === null || activeItem.bgPlaylist?.some(e => e.id === cmd.id)) updateItem({ activeBgId: cmd.id ?? undefined })
         break
       }
@@ -743,6 +763,7 @@ ${name}` }],
           isLive={isLive}
           onSelectSlide={handleSelectSlide}
           onGoLiveSlide={handleGoLiveSlide}
+          onGoLiveBackground={handleGoLiveBackground}
           onClearLive={handleClearText}
           isClearLive={isClearText}
           onEditSlide={setEditSlideId}

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useDeferredValue } from 'react'
 import { ContextMenu, menuPosFrom, type MenuPos } from '../shared/ContextMenu'
 import type { ServiceItem, SongSettings } from '../types'
 import { applySongSettings, SONG_SETTINGS_SAVED, type SongSettingsSavedDetail } from '../shared/songSettings'
@@ -8,6 +8,7 @@ import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE } from '../types'
 import { AddSongModal, SONG_EDITED, type EditableSong } from './AddSongModal'
 import { ImportSongsModal } from './ImportSongsModal'
 import { SpellReviewModal } from './SpellReviewModal'
+import { buildSongIndex, searchSongs, type LyricHit } from '@/lib/songSearch'
 
 interface DbSong {
   id: number
@@ -56,10 +57,13 @@ export function SongLibrary({ onAdd }: Props) {
     return () => window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
   }, [])
 
-  const filtered = songs.filter(s =>
-    !q || s.title.toLowerCase().includes(q.toLowerCase()) ||
-    s.artist.toLowerCase().includes(q.toLowerCase())
-  )
+  // Title / artist, then a phrase from the lyrics. Deferred so typing stays smooth on slow PCs
+  const index    = useMemo(() => buildSongIndex(songs), [songs])
+  const deferredQ = useDeferredValue(q)
+  const results  = useMemo(() => searchSongs(index, deferredQ), [index, deferredQ])
+  const hits     = useMemo(() => new Map<number, LyricHit>(
+    results.flatMap(r => (r.hit ? [[r.song.id, r.hit] as const] : []))), [results])
+  const filtered = useMemo(() => results.map(r => r.song), [results])
 
   const addToService = (song: DbSong) => {
     const itemId = `song_${song.id}_${Date.now()}`
@@ -143,7 +147,8 @@ export function SongLibrary({ onAdd }: Props) {
               <input
                 value={q}
                 onChange={e => setQ(e.target.value)}
-                placeholder="Cari lagu..."
+                placeholder="Cari judul / potongan lirik..."
+                title="Ketik judul, penyanyi, atau frasa lirik (mis. &quot;kasih-Mu sempurna&quot;)"
                 className="bg-transparent text-xs focus:outline-none w-full"
                 style={{ color: '#e2e8f0' }}
               />
@@ -212,6 +217,25 @@ export function SongLibrary({ onAdd }: Props) {
                     <div className="text-[10px] truncate" style={{ color: '#475569' }}>
                       {song.artist || 'No artist'} · {song.slides.length} bagian
                     </div>
+                    {/* Lyric match: the whole slide, the matching line(s) highlighted — to cross-check */}
+                    {(() => {
+                      const hit = hits.get(song.id)
+                      if (!hit) return null
+                      return (
+                        <div className="mt-1 px-2 py-1 rounded text-[10px] leading-snug"
+                          style={{ background: '#111827', borderLeft: '2px solid #3b82f6' }}>
+                          <div className="text-[9px] font-semibold mb-0.5" style={{ color: '#64748b' }}>{hit.label}</div>
+                          {hit.lines.map((line, i) => {
+                            const on = hit.matched.includes(i)
+                            return (
+                              <div key={i} style={{ color: on ? '#bfdbfe' : '#64748b', fontWeight: on ? 600 : 400, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                                {line}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )
+                    })()}
                   </div>
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
                     <button

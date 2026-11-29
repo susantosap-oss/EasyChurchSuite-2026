@@ -185,11 +185,20 @@ function freqOf(d: Dict, w: string, lang: SpellLang): number {
   return 0
 }
 
+/**
+ * Never offered as a correction: real words (often from the Bible text) that must not end up in
+ * worship lyrics by a wrong guess — e.g. "rangkai" → "bangkai", "benahi" → "berahi", "kekiri" → "kebiri".
+ */
+const NEVER_SUGGEST = new Set([
+  'bangkai', 'berahi', 'birahi', 'kebiri', 'mesum', 'cabul', 'zinah', 'zina', 'sundal', 'pelacur',
+  'bajingan', 'bangsat', 'anjing', 'babi', 'tai', 'mampus', 'damn', 'whore', 'harlot',
+])
+
 /** Best candidate by log-frequency × typo weight; null when none reaches `minFreq` */
 function best(d: Dict, cands: Iterable<[string, number]>, lang: SpellLang, minFreq: number, self: string): string | null {
   let top: string | null = null, topScore = 0
   for (const [c, weight] of cands) {
-    if (c === self || c.length < 2) continue
+    if (c === self || c.length < 2 || NEVER_SUGGEST.has(c)) continue
     const f = freqOf(d, c, lang)
     if (f < minFreq) continue
     const sc = Math.log(1 + f) * weight

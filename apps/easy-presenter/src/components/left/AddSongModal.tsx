@@ -5,7 +5,7 @@ import type { ServiceItem } from '../types'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE } from '../types'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import { parseLyrics, slidesToLyrics } from '@/lib/lyrics'
-import { replaceWord } from '@/lib/spell/text'
+import { replaceWord, isSureTypo } from '@/lib/spell/text'
 import { useSpellCheck, WordFixChip, addToDictionary } from './SpellCheck'
 
 /**
@@ -77,9 +77,13 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
     // the corrected word must not be re-flagged if the user typed their own fix
     ignoreWord(to)
   }
-  const fixAll = () => {
+  // "Perbaiki Typo" applies only sure typos (swapped / doubled letters). Other suggestions come from a
+  // Bible-based word list and are often wrong for song words, regional languages and names
+  // (daki → dari, rangkai → bangkai), so those stay one deliberate click each.
+  const sureTypos = spell.words.filter(w => isSureTypo(w.word, w.suggestion))
+  const fixSure = () => {
     let l = lyrics, t = title
-    for (const w of spell.words) { l = replaceWord(l, w.word, w.suggestion).text; t = replaceWord(t, w.word, w.suggestion).text }
+    for (const w of sureTypos) { l = replaceWord(l, w.word, w.suggestion).text; t = replaceWord(t, w.word, w.suggestion).text }
     setLyrics(l); setTitle(t)
     return { lyrics: l, title: t }
   }
@@ -129,8 +133,8 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
     return true
   }
 
-  /** mode: 'check' = stop and ask when typos remain, 'fix' = fix all first, 'asis' = save unchanged */
-  const handleSave = async (mode: 'check' | 'fix' | 'asis' = 'check') => {
+  /** mode: 'check' = stop and ask when typos remain, 'sure' = fix the sure typos first, 'asis' = save unchanged */
+  const handleSave = async (mode: 'check' | 'sure' | 'asis' = 'check') => {
     setError('')
     setDbFailed(false)
     if (!validate()) return
@@ -138,8 +142,8 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
     setConfirmTypos(false)
 
     let saveTitle = title, saveSlides = slides
-    if (mode === 'fix') {
-      const fixed = fixAll()
+    if (mode === 'sure') {
+      const fixed = fixSure()
       saveTitle  = fixed.title
       saveSlides = parseLyrics(fixed.lyrics, maxLines)
     }
@@ -358,11 +362,12 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
                 />
               ))}
             </div>
-            {spell.words.length > 1 && (
-              <button onClick={() => fixAll()}
+            {sureTypos.length > 0 && (
+              <button onClick={() => fixSure()}
+                title="Hanya typo yang pasti: huruf tertukar (aksihmu → kasihmu) atau huruf dobel (pengaggungan → pengagungan). Kata lain cek satu per satu."
                 className="text-[10px] px-2.5 py-1 rounded font-semibold flex-shrink-0"
                 style={{ background: '#14532d', color: '#86efac', border: '1px solid #166534' }}
-              >✓ Perbaiki semua</button>
+              >✓ Perbaiki Typo ({sureTypos.length})</button>
             )}
           </div>
         )}
@@ -371,11 +376,20 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
         {confirmTypos && spell.words.length > 0 && (
           <div className="mx-5 mb-2 px-3 py-2 rounded-lg text-xs flex items-center gap-3 flex-shrink-0"
             style={{ background: '#2a1800', color: '#fed7aa', border: '1px solid #78350f' }}>
-            <span className="flex-1">Masih ada {spell.words.length} kemungkinan typo. Perbaiki dulu sebelum disimpan?</span>
-            <button onClick={() => handleSave('fix')}
-              className="px-3 py-1 rounded text-[11px] font-semibold"
-              style={{ background: '#14532d', color: '#86efac', border: '1px solid #166534' }}
-            >✓ Perbaiki semua &amp; simpan</button>
+            <span className="flex-1">
+              Masih ada {spell.words.length} kemungkinan typo — saran hanya tebakan, cek satu per satu di atas (✓ hanya yang memang typo).
+            </span>
+            {sureTypos.length > 0 && (
+              <button onClick={() => handleSave('sure')}
+                title="Perbaiki hanya typo yang pasti (huruf tertukar / dobel), lalu simpan"
+                className="px-3 py-1 rounded text-[11px] font-semibold"
+                style={{ background: '#14532d', color: '#86efac', border: '1px solid #166534' }}
+              >✓ Perbaiki Typo ({sureTypos.length}) &amp; simpan</button>
+            )}
+            <button onClick={() => setConfirmTypos(false)}
+              className="px-3 py-1 rounded text-[11px]"
+              style={{ background: '#1e2535', color: '#94a3b8', border: '1px solid #2a3347' }}
+            >Periksa dulu</button>
             <button onClick={() => handleSave('asis')}
               className="px-3 py-1 rounded text-[11px]"
               style={{ background: '#1e2535', color: '#94a3b8', border: '1px solid #2a3347' }}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { WordFixChip, addToDictionary, type WordIssue } from './SpellCheck'
+import { isSureTypo } from '@/lib/spell/text'
 
 interface SongReport {
   id: number
@@ -22,7 +23,7 @@ interface Props {
 export function SpellReviewModal({ ids, onClose, onChanged }: Props) {
   const [songs, setSongs]     = useState<SongReport[] | null>(null)
   const [error, setError]     = useState('')
-  const [busy, setBusy]       = useState<number | 'all' | null>(null)
+  const [busy, setBusy]       = useState<number | 'sure' | null>(null)
   const [progress, setProgress] = useState('')
   const [changed, setChanged] = useState(0)    // number of words fixed
 
@@ -58,19 +59,25 @@ export function SpellReviewModal({ ids, onClose, onChanged }: Props) {
     dropWords(song.id, fixes.map(f => f.from))
   }
 
-  const run = async (key: number | 'all', fn: () => Promise<void>) => {
+  const run = async (key: number | 'sure', fn: () => Promise<void>) => {
     setBusy(key); setError('')
     try { await fn() } catch (e) { setError(e instanceof Error ? e.message : 'Terjadi kesalahan') }
     finally { setBusy(null); setProgress('') }
   }
 
-  const fixOne    = (song: SongReport, from: string, to: string) => run(song.id, () => applyFixes(song, [{ from, to }]))
-  const fixSong   = (song: SongReport) => run(song.id, () => applyFixes(song, song.issues.map(i => ({ from: i.word, to: i.suggestion }))))
-  const fixAll    = () => run('all', async () => {
-    const list = songs ?? []
-    for (let i = 0; i < list.length; i++) {
-      setProgress(`${i + 1}/${list.length}`)
-      await applyFixes(list[i]!, list[i]!.issues.map(x => ({ from: x.word, to: x.suggestion })))
+  const fixOne = (song: SongReport, from: string, to: string) => run(song.id, () => applyFixes(song, [{ from, to }]))
+
+  // "Perbaiki Typo" only applies the sure typos (swapped / doubled letters — see isSureTypo).
+  // The suggestions come from a Bible-based word list and are often wrong for song words, regional
+  // languages and names: a blind "fix all" once turned "rangkai" into "bangkai" and "daki" into "dari"
+  // across 124 imported songs. Everything else stays for the operator, word by word.
+  const sureOf = (song: SongReport) => song.issues.filter(i => isSureTypo(i.word, i.suggestion))
+  const sureSongs = (songs ?? []).filter(s => sureOf(s).length)
+  const sureWords = sureSongs.reduce((n, s) => n + sureOf(s).length, 0)
+  const fixSure = () => run('sure', async () => {
+    for (let i = 0; i < sureSongs.length; i++) {
+      setProgress(`${i + 1}/${sureSongs.length}`)
+      await applyFixes(sureSongs[i]!, sureOf(sureSongs[i]!).map(x => ({ from: x.word, to: x.suggestion })))
     }
   })
   const addDict = async (word: string) => {
@@ -96,12 +103,21 @@ export function SpellReviewModal({ ids, onClose, onChanged }: Props) {
             <p className="text-[10px] mt-0.5" style={{ color: '#94a3b8' }}>
               Bahasa Indonesia &amp; Inggris · saran bisa diedit sebelum ✓ · “+ Kamus” = kata itu benar, tidak ditandai lagi
             </p>
+            <p className="text-[10px] mt-0.5" style={{ color: '#fbbf24' }}>
+              ⚠ Saran hanya tebakan — banyak kata lagu, bahasa daerah &amp; nama yang benar ikut ditandai. Cek satu per satu, ✓ hanya yang memang typo.
+            </p>
           </div>
           {songs && songs.length > 0 && (
-            <button onClick={fixAll} disabled={busy != null}
+            <span className="text-[10px] flex-shrink-0" style={{ color: '#94a3b8' }}>
+              {totalWords} kata · {songs.length} lagu
+            </span>
+          )}
+          {sureWords > 0 && (
+            <button onClick={fixSure} disabled={busy != null}
+              title="Hanya typo yang pasti: huruf tertukar (aksihmu → kasihmu) atau huruf dobel (pengaggungan → pengagungan). Kata lain tetap dicek satu per satu."
               className="text-xs px-3 py-1.5 rounded-lg font-semibold flex-shrink-0"
               style={{ background: '#14532d', color: '#86efac', border: '1px solid #166534', opacity: busy != null ? 0.6 : 1 }}>
-              {busy === 'all' ? `Memperbaiki… ${progress}` : `✓ Perbaiki semua (${totalWords} kata · ${songs.length} lagu)`}
+              {busy === 'sure' ? `Memperbaiki… ${progress}` : `✓ Perbaiki Typo (${sureWords} kata pasti)`}
             </button>
           )}
           <button onClick={close} disabled={busy != null} className="text-lg leading-none" style={{ color: '#94a3b8' }}>×</button>
@@ -134,11 +150,6 @@ export function SpellReviewModal({ ids, onClose, onChanged }: Props) {
                   <span className="text-xs font-semibold" style={{ color: '#f1f5f9' }}>{song.title}</span>
                   {song.artist && <span className="text-[10px] ml-2" style={{ color: '#64748b' }}>{song.artist}</span>}
                 </div>
-                {song.issues.length > 1 && (
-                  <button onClick={() => fixSong(song)} disabled={busy != null}
-                    className="text-[10px] px-2 py-0.5 rounded font-semibold flex-shrink-0"
-                    style={{ background: '#14532d', color: '#86efac' }}>✓ Perbaiki lagu ini</button>
-                )}
               </div>
               <div className="space-y-1.5">
                 {song.issues.map(i => (

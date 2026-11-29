@@ -52,3 +52,40 @@ export function replaceWord(text: string, from: string, to: string): { text: str
   const out = text.replace(re, m => { count++; return matchCase(m, to) })
   return { text: out, count }
 }
+
+/**
+ * Is `suggestion` a fix that can be applied without a human looking at it ("✓ Perbaiki Typo")?
+ * Only the two typo shapes that do not turn one real word into another:
+ *   - two neighbouring letters swapped (5+ letters): "aksihmu" → "kasihmu", "reedemed" → "redeemed"
+ *   - a letter typed twice too often: a consonant anywhere ("annoint" → "anoint"), a vowel only at
+ *     the end or 3× in a row ("kasihnyaa", "dombaaa") — a double vowel inside a word is often right
+ *     in regional songs ("si patokaan", Manado)
+ * Everything else — a missing, extra or different letter — is often a real word the dictionary
+ * does not know ("daki" → "dari", "rangkai" → "bangkai", "visi" → "isi", "kuis" → "kudis",
+ * "dambaanku" → "dambakanku"), so it stays in the list for the operator to decide one by one.
+ */
+export function isSureTypo(word: string, suggestion: string): boolean {
+  const w = word.toLowerCase(), s = suggestion.toLowerCase()
+  if (w === s || w.length < 4) return false
+  if (w.length === s.length) {
+    const diff: number[] = []
+    for (let i = 0; i < w.length; i++) if (w[i] !== s[i]) diff.push(i)
+    const [a, b] = diff
+    return w.length >= 5 && diff.length === 2 && b === a! + 1 && w[a!] === s[b] && w[b] === s[a!]
+  }
+  if (s.length > w.length) return false
+  // `s` = `w` with some repeated letters dropped (each dropped letter equals the one before it)
+  let j = 0
+  for (let i = 0; i < w.length; i++) {
+    if (j < s.length && w[i] === s[j]) j++
+    else if (i === 0 || w[i] !== w[i - 1]) return false
+    else if (/[aeiou]/.test(w[i]!)) {
+      // the run of this vowel: allowed when it ends the word or is 3+ long
+      let start = i, end = i
+      while (start > 0 && w[start - 1] === w[i]) start--
+      while (end < w.length - 1 && w[end + 1] === w[i]) end++
+      if (end !== w.length - 1 && end - start < 2) return false
+    }
+  }
+  return j === s.length
+}

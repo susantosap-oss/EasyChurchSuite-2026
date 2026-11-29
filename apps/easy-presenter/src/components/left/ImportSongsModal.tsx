@@ -32,6 +32,25 @@ export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Prop
   // Typo check of the imported songs: null = not run / running
   const [spell, setSpell] = useState<{ ids: number[]; songs: number; words: number } | null>(null)
   const [spellChecking, setSpellChecking] = useState(false)
+  // "Hapus semua lagu": idle → confirm → deleting → done (backup path shown)
+  const [clear, setClear] = useState<'idle' | 'confirm' | 'deleting'>('idle')
+  const [cleared, setCleared] = useState<{ deleted: number; backup: string } | null>(null)
+
+  const handleClearAll = async () => {
+    setClear('deleting')
+    setError('')
+    try {
+      const res  = await fetch('/api/songs/', { method: 'DELETE' })
+      const json = await res.json() as { deleted?: number; backup?: string; error?: string }
+      if (!res.ok || json.error) throw new Error(json.error ?? 'Gagal menghapus')
+      setCleared({ deleted: json.deleted ?? 0, backup: json.backup ?? '' })
+      onImported()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Terjadi kesalahan')
+    } finally {
+      setClear('idle')
+    }
+  }
 
   const pickFiles = (list: FileList | null) => {
     const picked = Array.from(list ?? []).filter(f => /\.(db|json|mb)$/i.test(f.name))
@@ -214,6 +233,46 @@ export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Prop
             {ewMissing && (
               <p className="text-[10px] mt-1.5" style={{ color: '#fbbf24' }}>
                 ⚠ File EasyWorship belum lengkap — tambahkan juga <b>{ewMissing}</b> (pilih kedua file sekaligus)
+              </p>
+            )}
+          </div>
+
+          {/* Clear the song database — e.g. to import a clean copy again */}
+          <div className="px-3 py-2.5 rounded-xl space-y-2" style={{ background: '#1a1012', border: '1px solid #3b1515' }}>
+            <div className="flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-semibold" style={{ color: '#fca5a5' }}>Kosongkan Database Lagu</p>
+                <p className="text-[10px]" style={{ color: '#94a3b8' }}>
+                  Hapus semua lagu, lalu import ulang dari EasyWorship. Database di-backup otomatis dulu.
+                </p>
+              </div>
+              {clear === 'idle' && (
+                <button onClick={() => { setClear('confirm'); setCleared(null) }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold flex-shrink-0"
+                  style={{ background: '#3b1515', color: '#fca5a5', border: '1px solid #7f1d1d' }}
+                >🗑 Hapus semua lagu…</button>
+              )}
+            </div>
+            {clear !== 'idle' && (
+              <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg" style={{ background: '#3b1515' }}>
+                <p className="flex-1 text-[11px]" style={{ color: '#fecaca' }}>
+                  Yakin hapus <b>SEMUA</b> lagu? Pengaturan per lagu (background / animasi tersimpan) ikut hilang.
+                  Alkitab, Scene &amp; background tidak terhapus.
+                </p>
+                <button onClick={handleClearAll} disabled={clear === 'deleting'}
+                  className="px-3 py-1 rounded text-[11px] font-semibold flex-shrink-0"
+                  style={{ background: '#dc2626', color: 'white', opacity: clear === 'deleting' ? 0.6 : 1 }}
+                >{clear === 'deleting' ? 'Menghapus…' : 'Ya, hapus semua'}</button>
+                <button onClick={() => setClear('idle')} disabled={clear === 'deleting'}
+                  className="px-3 py-1 rounded text-[11px] flex-shrink-0"
+                  style={{ background: '#1e2535', color: '#94a3b8' }}
+                >Batal</button>
+              </div>
+            )}
+            {cleared && (
+              <p className="text-[10px] break-all" style={{ color: '#86efac' }}>
+                ✓ {cleared.deleted} lagu dihapus. Backup: <span style={{ color: '#93c5fd' }}>{cleared.backup}</span>
+                <br />Sekarang pilih file EasyWorship di atas lalu klik Import.
               </p>
             )}
           </div>

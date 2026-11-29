@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getPresenterDb } from '@/lib/db.server'
+import { mkdirSync } from 'fs'
+import { join } from 'path'
+import { getPresenterDb, getDataDir } from '@/lib/db.server'
 import { invalidateSpellDict } from '@/lib/spell/spell.server'
 
 export async function GET() {
@@ -56,6 +58,33 @@ export async function POST(req: NextRequest) {
     invalidateSpellDict()
 
     return NextResponse.json({ id: songId, success: true })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return NextResponse.json({ error: msg }, { status: 503 })
+  }
+}
+
+/**
+ * Delete every song (Import → "Hapus semua lagu"), e.g. to import a clean copy again.
+ * The whole database is backed up first to <data>/backups/. Bible, scenes, backgrounds and the
+ * church spelling dictionary are not touched.
+ */
+export async function DELETE() {
+  try {
+    const db = getPresenterDb() as unknown as import('better-sqlite3').Database
+    const dir = join(getDataDir(), 'backups')
+    mkdirSync(dir, { recursive: true })
+    const stamp  = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
+    const backup = join(dir, `easy_bible-${stamp}-sebelum-hapus-lagu.db`)
+    await db.backup(backup)
+
+    const count = (db.prepare('SELECT COUNT(*) AS n FROM songs').get() as { n: number }).n
+    db.transaction(() => {
+      db.prepare('DELETE FROM song_slides').run()
+      db.prepare('DELETE FROM songs').run()
+    })()
+    invalidateSpellDict()
+    return NextResponse.json({ success: true, deleted: count, backup })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return NextResponse.json({ error: msg }, { status: 503 })

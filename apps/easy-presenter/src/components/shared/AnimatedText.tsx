@@ -40,10 +40,18 @@ export function AnimatedText({ text, anim: animIn, style }: Props) {
     if (anim.loop !== 'none') {
       parts.push(`ec-loop-${anim.loop} ${anim.loopSpeed}s ${LOOP_EASING[anim.loop] ?? 'ease-in-out'} ${delay + enterMs}ms infinite`)
     }
-    return parts.length ? { animation: parts.join(', '), willChange: 'transform, opacity' } : {}
+    // No willChange per-span: avoids creating N GPU compositing layers (1 per animated char/word).
+    // Loop animations run inside a single parent layer instead (see base below).
+    return parts.length ? { animation: parts.join(', ') } : {}
   }
 
-  const base: CSSProperties = { ...style, ['--ec-glow' as string]: anim.glowColor }
+  // Promote the whole text block to one GPU layer when loop animations run indefinitely.
+  // For entrance-only, skip willChange so the layer is released after the animation finishes.
+  const base: CSSProperties = {
+    ...style,
+    ['--ec-glow' as string]: anim.glowColor,
+    ...(anim.loop !== 'none' ? { willChange: 'transform, opacity' } : {}),
+  }
 
   if (anim.unit === 'slide') {
     return <p style={{ ...base, ...unitStyle(0) }}>{text}</p>

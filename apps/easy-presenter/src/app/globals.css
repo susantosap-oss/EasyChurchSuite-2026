@@ -96,15 +96,16 @@ input[type='range'] { accent-color: #3b82f6; }
 }
 @keyframes ec-loop-breathe { 0%, 100% { opacity: 1 } 50% { opacity: 0.55 } }
 @keyframes ec-loop-glow {
-  0%, 100% { text-shadow: 0 0 0.1em var(--ec-glow), 0 0 0.25em var(--ec-glow) }
-  50%      { text-shadow: 0 0 0.2em var(--ec-glow), 0 0 0.6em var(--ec-glow), 0 0 1.2em var(--ec-glow) }
+  /* filter: drop-shadow runs on the compositor thread (no repaint per frame unlike text-shadow) */
+  0%, 100% { filter: drop-shadow(0 0 0.12em var(--ec-glow)) drop-shadow(0 0 0.3em var(--ec-glow)) }
+  50%      { filter: drop-shadow(0 0 0.18em var(--ec-glow)) drop-shadow(0 0 0.6em var(--ec-glow)) drop-shadow(0 0 1.1em var(--ec-glow)) }
 }
 @keyframes ec-loop-neon {
   0%, 18%, 22%, 25%, 53%, 57%, 100% {
     opacity: 1;
-    text-shadow: 0 0 0.05em #fff, 0 0 0.15em var(--ec-glow), 0 0 0.4em var(--ec-glow), 0 0 0.8em var(--ec-glow), 0 0 1.4em var(--ec-glow);
+    filter: drop-shadow(0 0 0.04em #fff) drop-shadow(0 0 0.15em var(--ec-glow)) drop-shadow(0 0 0.45em var(--ec-glow)) drop-shadow(0 0 0.9em var(--ec-glow));
   }
-  20%, 24%, 55% { opacity: 0.6; text-shadow: none }
+  20%, 24%, 55% { opacity: 0.6; filter: none; }
 }
 
 /* ── Thumbnails: no motion (animated backgrounds / text effects) — keeps low-end GPUs free for the output ── */

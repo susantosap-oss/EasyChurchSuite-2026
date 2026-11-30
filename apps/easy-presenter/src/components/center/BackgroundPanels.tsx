@@ -347,6 +347,7 @@ export function BackgroundPlaylistPanel({
                       style={{ background: '#dc2626', color: '#fff' }}>LIVE</div>
                   )}
                   <button
+                    onPointerDown={e => e.stopPropagation()}
                     onClick={e => { e.stopPropagation(); remove(entry.id) }}
                     title="Hapus dari playlist"
                     className="absolute top-1 right-1 w-4 h-4 rounded text-[9px] leading-none opacity-0 group-hover:opacity-100"

@@ -13,6 +13,7 @@ import { TextAnimationPanel } from './TextAnimationPanel'
 import { MediaRemote } from './MediaRemote'
 import { TapTempoPanel } from './TapTempoPanel'
 import { useTapTempo } from '../../hooks/useTapTempo'
+import { FontPickerModal } from '../shared/FontPickerModal'
 
 interface Props {
   item: ServiceItem
@@ -109,8 +110,9 @@ export function CenterPanel({
     }
   }
 
-  // Background Playlist | Tap Tempo tab (songs). Tempo hook always runs (Rules of Hooks)
-  const [bgTab, setBgTab] = useState<'playlist' | 'tempo'>('playlist')
+  // Background Playlist | Font | Tap Tempo tab (songs). Tempo hook always runs (Rules of Hooks)
+  const [bgTab, setBgTab] = useState<'playlist' | 'font' | 'tempo'>('playlist')
+  const [showFontPicker, setShowFontPicker] = useState(false)
   const tempo = useTapTempo()
   const [beatsPerSlide, setBeatsPerSlide] = useState(4)
 
@@ -511,17 +513,24 @@ export function CenterPanel({
           {/* ── BACKGROUND PLAYLIST | TAP TEMPO — 25 ── */}
           <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: '25 1 0', minHeight: 140 }}>
             {(() => {
+              const fontDisplayName = item.textStyle.fontFamily.replace(/,.*$/, '').replace(/['"]/g, '').trim()
               const tabs = isSong ? (
                 <div className="flex items-center gap-3 h-full">
-                  {([['playlist', 'Background Playlist'], ['tempo', 'Tap Tempo']] as const).map(([id, label]) => (
+                  {([['playlist', 'Background Playlist'], ['font', 'Font Teks'], ['tempo', 'Tap Tempo']] as const).map(([id, label]) => (
                     <button key={id} onClick={() => setBgTab(id)}
-                      className="text-[10px] font-bold uppercase tracking-widest h-full flex items-center gap-1"
+                      className="text-[10px] font-bold uppercase tracking-widest h-full flex items-center gap-1.5"
                       style={{
                         color: '#ffffff',
                         opacity: bgTab === id ? 1 : 0.45,
                         borderBottom: `2px solid ${bgTab === id ? '#3b82f6' : 'transparent'}`,
                       }}>
                       {label}
+                      {id === 'font' && (
+                        <span className="text-[8px] font-normal opacity-70 max-w-[70px] truncate lowercase"
+                          style={{ fontFamily: item.textStyle.fontFamily }}>
+                          {fontDisplayName}
+                        </span>
+                      )}
                       {id === 'tempo' && tempo.isRunning && (
                         <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" title={`${tempo.bpm} BPM`} />
                       )}
@@ -543,6 +552,40 @@ export function CenterPanel({
                       onUploadFiles={bgLibrary.addUploads}
                       {...(isSong ? { defaultLabel: 'Lagu', onSaveDefault: (bg: SlideBackground) => onSaveDefaultBackground('song', bg) } : {})}
                     />
+                  )}
+                  {/* Font selector tab */}
+                  {isSong && bgTab === 'font' && (
+                    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                      <PanelHeader title={tabs} />
+                      <div className="flex-1 flex flex-col items-center justify-center gap-3 px-5 py-3 min-h-0">
+                        <div className="w-full px-4 py-3 rounded-xl text-center"
+                          style={{ background: '#161b27', border: '1px solid #2a3347' }}>
+                          <p className="text-[9px] mb-1.5 uppercase tracking-widest" style={{ color: '#475569' }}>Font saat ini</p>
+                          <p className="text-xl font-bold truncate"
+                            style={{ fontFamily: item.textStyle.fontFamily, color: '#f1f5f9' }}>
+                            {fontDisplayName}
+                          </p>
+                          <p className="text-sm mt-1.5"
+                            style={{ fontFamily: item.textStyle.fontFamily, color: '#94a3b8' }}>
+                            Yesus Kristus adalah Tuhan
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => setShowFontPicker(true)}
+                          className="w-full py-2 rounded-xl text-sm font-semibold transition-colors"
+                          style={{ background: '#1d4ed8', color: 'white', border: '1px solid #1e40af' }}
+                        >
+                          𝒇 Pilih Font untuk Semua Slide…
+                        </button>
+                      </div>
+                      {showFontPicker && (
+                        <FontPickerModal
+                          currentFont={item.textStyle.fontFamily}
+                          onSelect={f => onUpdateTextStyle({ fontFamily: f })}
+                          onClose={() => setShowFontPicker(false)}
+                        />
+                      )}
+                    </div>
                   )}
                   {/* Kept mounted (hidden) so auto-advance and the T key keep working on the other tab */}
                   {isSong && (

@@ -184,7 +184,7 @@ export function BgThumb({ bg }: { bg: SlideBackground }) {
 
 export function PanelHeader({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 px-3 h-7 flex-shrink-0"
+    <div className="flex items-center gap-2 px-3 h-7 flex-shrink-0 overflow-hidden whitespace-nowrap"
       style={{ background: '#161b27', borderBottom: '1px solid #2a3347', borderTop: '1px solid #2a3347' }}>
       {typeof title === 'string'
         ? <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: '#ffffff' }}>{title}</span>
@@ -265,7 +265,7 @@ export function BackgroundPlaylistPanel({
   return (
     <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: embedded ? '1 1 0' : '25 1 0', minHeight: embedded ? 0 : 140 }}>
       <PanelHeader title={title ?? 'Background Playlist'}>
-        <span className="text-[9px] truncate" style={{ color: '#94a3b8' }}>
+        <span className="text-[9px] truncate min-w-0" style={{ color: '#94a3b8' }}>
           {hint ?? `Klik = ganti background${onGoLive ? ' · 2× = Live background (tanpa teks)' : ''} · Shift+←/→`}
         </span>
         <div className="flex-1" />

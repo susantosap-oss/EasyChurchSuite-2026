@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 
 // Curated Windows system fonts (fallback if queryLocalFonts unavailable)
-const FALLBACK_FONTS: { name: string; category: string }[] = [
+export const FALLBACK_FONTS: { name: string; category: string }[] = [
   // Sans-serif
   { name: 'Segoe UI',              category: 'Sans-serif' },
   { name: 'Segoe UI Light',        category: 'Sans-serif' },
@@ -56,7 +56,40 @@ const GENERIC_SUFFIX: Record<string, string> = {
   'Monospace':  ', monospace',
 }
 
-interface FontEntry { name: string; category: string }
+export interface FontEntry { name: string; category: string }
+
+/** CSS font stack stored in TextStyle.fontFamily for a picked font */
+export function fontStackFor(entry: FontEntry): string {
+  return `"${entry.name}"${GENERIC_SUFFIX[entry.category] ?? ', sans-serif'}`
+}
+
+/** '"Segoe UI", sans-serif' → 'Segoe UI' */
+export function fontDisplayName(stack: string): string {
+  return stack.replace(/,.*$/, '').replace(/['"]/g, '').trim()
+}
+
+/** Curated list + the PC's installed fonts (queryLocalFonts, when allowed) */
+export function useFontList(): { fonts: FontEntry[]; loading: boolean } {
+  const [fonts, setFonts]     = useState<FontEntry[]>(FALLBACK_FONTS)
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let alive = true
+    const loadSystem = async () => {
+      try {
+        if ('queryLocalFonts' in window) {
+          const raw = await (window as unknown as { queryLocalFonts: () => Promise<{ family: string }[]> }).queryLocalFonts()
+          const names = [...new Set(raw.map(f => f.family))].sort() as string[]
+          const mapped: FontEntry[] = names.map(name => ({ name, category: 'System' }))
+          if (alive) setFonts([...FALLBACK_FONTS, ...mapped.filter(f => !FALLBACK_FONTS.some(fb => fb.name === f.name))])
+        }
+      } catch { /* queryLocalFonts not available or denied — keep fallback */ }
+      finally { if (alive) setLoading(false) }
+    }
+    loadSystem()
+    return () => { alive = false }
+  }, [])
+  return { fonts, loading }
+}
 
 interface Props {
   currentFont: string
@@ -65,29 +98,12 @@ interface Props {
 }
 
 export function FontPickerModal({ currentFont, onSelect, onClose }: Props) {
-  const [fonts, setFonts]       = useState<FontEntry[]>(FALLBACK_FONTS)
+  const { fonts, loading }      = useFontList()
   const [q, setQ]               = useState('')
   const [category, setCategory] = useState<string>('All')
-  const [loading, setLoading]   = useState(true)
   const searchRef               = useRef<HTMLInputElement>(null)
 
   useEffect(() => { searchRef.current?.focus() }, [])
-
-  // Try to load actual system fonts via queryLocalFonts API
-  useEffect(() => {
-    const loadSystem = async () => {
-      try {
-        if ('queryLocalFonts' in window) {
-          const raw = await (window as unknown as { queryLocalFonts: () => Promise<{ family: string }[]> }).queryLocalFonts()
-          const names = [...new Set(raw.map(f => f.family))].sort() as string[]
-          const mapped: FontEntry[] = names.map(name => ({ name, category: 'System' }))
-          setFonts([...FALLBACK_FONTS, ...mapped.filter(f => !FALLBACK_FONTS.some(fb => fb.name === f.name))])
-        }
-      } catch { /* queryLocalFonts not available or denied — keep fallback */ }
-      finally { setLoading(false) }
-    }
-    loadSystem()
-  }, [])
 
   const categories = ['All', ...Array.from(new Set(fonts.map(f => f.category)))]
 
@@ -98,11 +114,10 @@ export function FontPickerModal({ currentFont, onSelect, onClose }: Props) {
   })
 
   // Extract display name from current CSS font stack
-  const currentName = currentFont.replace(/,.*$/, '').replace(/['"]/g, '').trim()
+  const currentName = fontDisplayName(currentFont)
 
   const pickFont = (entry: FontEntry) => {
-    const suffix = GENERIC_SUFFIX[entry.category] ?? ', sans-serif'
-    onSelect(`"${entry.name}"${suffix}`)
+    onSelect(fontStackFor(entry))
     onClose()
   }
 

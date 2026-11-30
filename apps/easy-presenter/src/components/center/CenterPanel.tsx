@@ -14,6 +14,7 @@ import { MediaRemote } from './MediaRemote'
 import { TapTempoPanel } from './TapTempoPanel'
 import { useTapTempo } from '../../hooks/useTapTempo'
 import { FontDropdown } from '../shared/FontDropdown'
+import { FontSizeControl } from '../shared/FontSizeControl'
 
 interface Props {
   item: ServiceItem
@@ -146,19 +147,27 @@ export function CenterPanel({
       if ((isSong || isScripture || isDeck) && e.ctrlKey && e.key === 'c') { e.preventDefault(); onClearLive(); return }
 
       if (e.ctrlKey || e.altKey || e.metaKey) return
+      if ((e.target as HTMLElement | null)?.isContentEditable) return
 
-      // Shift + ArrowLeft / ArrowRight — prev / next background in playlist
-      if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      // ← / → and the left-hand A / D (physical keys, so Caps Lock doesn't matter): -1 prev, +1 next.
+      // A/D ignore key auto-repeat so holding the key can't race through the song.
+      const dir: -1 | 1 | 0 =
+        e.key === 'ArrowLeft'  || (e.code === 'KeyA' && !e.repeat) ? -1 :
+        e.key === 'ArrowRight' || (e.code === 'KeyD' && !e.repeat) ?  1 : 0
+      if ((e.code === 'KeyA' || e.code === 'KeyD') && e.repeat) { e.preventDefault(); return }
+
+      // Shift + ←/→ or Shift + A/D — prev / next background in playlist
+      if (e.shiftKey && dir) {
         e.preventDefault()
-        onUpdateItem({ activeBgId: playlistStep(item.bgPlaylist ?? [], item.activeBgId, e.key === 'ArrowLeft' ? -1 : 1) })
+        onUpdateItem({ activeBgId: playlistStep(item.bgPlaylist ?? [], item.activeBgId, dir) })
         return
       }
 
-      // ArrowLeft / ArrowRight — prev / next slide
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      // ←/→ or A/D — prev / next slide
+      if (dir) {
         e.preventDefault()
         const curIdx = slides.findIndex(s => s.id === activeSlideId)
-        const nextIdx = e.key === 'ArrowLeft' ? curIdx - 1 : curIdx + 1
+        const nextIdx = curIdx + dir
         if (nextIdx < 0 || nextIdx >= slides.length) return
         const nextId = slides[nextIdx]!.id
         if (isSongLive) onGoLiveSlide(nextId)
@@ -548,15 +557,17 @@ export function CenterPanel({
                   {/* Font tab — pick from the dropdown, applied to every slide at once (live output follows) */}
                   {isSong && bgTab === 'font' && (() => {
                     const ownFont = item.slides.filter(sl => sl.textStyleOverride?.fontFamily).length
-                    const applyFont = (fontFamily: string) => onUpdateItem({
-                      textStyle: { ...item.textStyle, fontFamily },
-                      // slides with their own font follow too ("semua slide")
+                    const ownSize = item.slides.filter(sl => sl.textStyleOverride?.fontSize != null).length
+                    // Set on the song, and slides with their own value for this key follow too ("semua slide")
+                    const applyAll = <K extends 'fontFamily' | 'fontSize'>(key: K, val: typeof item.textStyle[K]) => onUpdateItem({
+                      textStyle: { ...item.textStyle, [key]: val },
                       slides: item.slides.map(sl => {
-                        if (!sl.textStyleOverride?.fontFamily) return sl
-                        const { fontFamily: _drop, ...rest } = sl.textStyleOverride
+                        if (sl.textStyleOverride?.[key] == null) return sl
+                        const { [key]: _drop, ...rest } = sl.textStyleOverride
                         return { ...sl, textStyleOverride: Object.keys(rest).length ? rest : undefined }
                       }),
                     })
+                    const applyFont = (fontFamily: string) => applyAll('fontFamily', fontFamily)
                     return (
                       <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
                         <PanelHeader title={tabs}>
@@ -571,6 +582,14 @@ export function CenterPanel({
                                 {ownFont} slide punya font sendiri — ikut diganti
                               </span>
                             )}
+                            <span className="text-[9px] uppercase tracking-widest mt-1.5" style={{ color: '#64748b' }}>Ukuran font</span>
+                            <FontSizeControl value={item.textStyle.fontSize} onChange={px => applyAll('fontSize', px)} />
+                            {ownSize > 0 && (
+                              <span className="text-[9px]" style={{ color: '#94a3b8' }}>
+                                {ownSize} slide punya ukuran sendiri — ikut diganti
+                              </span>
+                            )}
+                            <span className="text-[9px]" style={{ color: '#475569' }}>Teks panjang tetap mengecil otomatis agar muat</span>
                           </div>
                           <div className="flex-1 min-w-0 self-stretch flex flex-col items-center justify-center rounded-lg px-3 py-2"
                             style={{ background: '#0f1117', border: '1px solid #2a3347' }}>

@@ -174,7 +174,8 @@ const THUMB_TS = {
 
 export function BgThumb({ bg }: { bg: SlideBackground }) {
   return (
-    <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%' }}>
+    // isolation: the canvas's inner z-indexed layers stay inside the thumb and can't cover overlay buttons (✕)
+    <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%', isolation: 'isolate' }}>
       <div className="absolute inset-0">
         <SlideCanvas text="" background={bg} textStyle={THUMB_TS} containerWidth={120} thumbnail />
       </div>
@@ -266,7 +267,7 @@ export function BackgroundPlaylistPanel({
     <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: embedded ? '1 1 0' : '25 1 0', minHeight: embedded ? 0 : 140 }}>
       <PanelHeader title={title ?? 'Background Playlist'}>
         <span className="text-[9px] truncate min-w-0" style={{ color: '#94a3b8' }}>
-          {hint ?? `Klik = ganti background${onGoLive ? ' · 2× = Live background (tanpa teks)' : ''} · Shift+←/→`}
+          {hint ?? `Klik = ganti background${onGoLive ? ' · 2× = Live background (tanpa teks)' : ''} · Shift+←/→ atau Shift+A/D`}
         </span>
         <div className="flex-1" />
         {activeBgId && (
@@ -347,11 +348,14 @@ export function BackgroundPlaylistPanel({
                       style={{ background: '#dc2626', color: '#fff' }}>LIVE</div>
                   )}
                   <button
+                    draggable={false}
                     onPointerDown={e => e.stopPropagation()}
+                    onMouseDown={e => e.stopPropagation()}
                     onClick={e => { e.stopPropagation(); remove(entry.id) }}
+                    onDoubleClick={e => e.stopPropagation()}   // never let a fast double-click on ✕ go Live
                     title="Hapus dari playlist"
-                    className="absolute top-1 right-1 w-4 h-4 rounded text-[9px] leading-none opacity-0 group-hover:opacity-100"
-                    style={{ background: 'rgba(0,0,0,0.7)', color: '#fca5a5' }}
+                    className="absolute top-1 right-1 z-10 w-5 h-5 flex items-center justify-center rounded text-[10px] leading-none opacity-0 group-hover:opacity-100"
+                    style={{ background: 'rgba(0,0,0,0.75)', color: '#fca5a5' }}
                   >✕</button>
                   <div className="px-1.5 py-0.5 text-[9px] truncate"
                     style={{ color: active ? '#e2e8f0' : '#64748b', borderTop: '1px solid #2a3347' }}>

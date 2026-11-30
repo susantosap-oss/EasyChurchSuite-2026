@@ -82,7 +82,14 @@ Reff
 - **Pindah PC:** ekspor/impor database lagu Mandarin ke satu file (flashdisk) dari laptop ke PC gereja.
 - **Ringan:** tidak ada model AI / terjemahan offline (ratusan MB, lambat di PC gereja yang lemah).
 
-## Pertanyaan yang masih terbuka
+## Livestream / ATEM (diputuskan 2026-11-30)
 
-1. **Livestream / ATEM:** perlu baris berbeda dari proyektor? (mis. subtitle hanya Indonesia)
-2. **Contoh file:** minta tim Mandarin kirim 1–2 lagu (PPT dan/atau Word) sesuai format di atas sebagai bahan uji.
+Format sama dengan proyektor (汉字 + Pinyin + Indonesia), hanya posisinya di bawah — diatur lewat
+Settings → teks Display 2 / subtitle Chroma yang sudah ada. Pengaturan itu mengganti font, ukuran (= ukuran 汉字)
+dan posisi; pilihan baris 中文 (pinyin/indo, % ukuran, warna) tetap ikut dari lagu.
+
+## Status
+
+- Contoh file tim (PPT, 1 baris lirik per slide, 汉字/pinyin/indo dipisah Shift+Enter) terbaca benar.
+- Sudah dibuat (commit 4215f4b) — trial di ibadah Minggu 2026-12-06.
+- Belum: ekspor/impor database lagu Mandarin ke file (flashdisk) untuk pindah PC; editor lirik 3 baris.

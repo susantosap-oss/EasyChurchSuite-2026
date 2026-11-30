@@ -1,8 +1,36 @@
 'use client'
 
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import type { SlideBackground, TextStyle, VerticalPosition } from '../types'
+import type { SlideBackground, TextStyle, VerticalPosition, MandarinLines, TextAnimation } from '../types'
 import { AnimatedText, hasTextAnimation } from './AnimatedText'
+
+/** Fonts with 汉字 glyphs (Windows ships Microsoft YaHei) — used when the chosen font has none */
+const CJK_FALLBACK = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SimHei", sans-serif'
+
+/**
+ * Mandarin song slide: the text holds 汉字 / pinyin / Indonesia triplets. Pinyin and Indonesian
+ * are drawn smaller (em of the 汉字 size, so auto-fit shrinks all three together) and can be hidden.
+ * Animation: entrance of the whole block only (light on low-spec PCs).
+ */
+function MandarinText({ text, m, style, anim }: { text: string; m: MandarinLines; style: CSSProperties; anim?: TextAnimation }) {
+  const l = text.split('\n')
+  const rows: { zh: string; py: string; id: string }[] = []
+  for (let i = 0; i < l.length; i += 3) rows.push({ zh: l[i] ?? '', py: l[i + 1] ?? '', id: l[i + 2] ?? '' })
+  const enter = anim && anim.enter !== 'none'
+    ? { animation: `ec-in-${anim.enter} ${anim.duration}ms ease-out both` } : {}
+  const sub: CSSProperties = { display: 'block', lineHeight: 1.25, whiteSpace: 'normal' }
+  return (
+    <div style={{ ...style, whiteSpace: 'normal', ...enter }}>
+      {rows.map((r, i) => (
+        <div key={i} style={{ marginBottom: i < rows.length - 1 ? '0.3em' : 0 }}>
+          {r.zh && <span style={{ ...sub, lineHeight: style.lineHeight, fontFamily: `${style.fontFamily}, ${CJK_FALLBACK}` }}>{r.zh}</span>}
+          {m.pinyin && r.py && <span style={{ ...sub, fontSize: `${m.pinyinScale}em`, opacity: 0.85 }}>{r.py}</span>}
+          {m.indo && r.id && <span style={{ ...sub, fontSize: `${m.indoScale}em`, color: m.indoColor, fontStyle: 'italic' }}>{r.id}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 const DESIGN_WIDTH = 1920
 
@@ -87,7 +115,7 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
     return () => { alive = false }
   // (animation is in the deps because changing it remounts the text element at its base size)
   }, [text, baseSize, textStyle.fontFamily, textStyle.fontWeight, textStyle.lineHeight,
-      textStyle.verticalPosition, textStyle.positionOffset, JSON.stringify(textStyle.animation), containerWidth, scaled])
+      textStyle.verticalPosition, textStyle.positionOffset, JSON.stringify(textStyle.animation), JSON.stringify(textStyle.mandarin), containerWidth, scaled])
 
   // Background element — only apply CSS class for the 4 built-in animated presets
   const bgClass = [
@@ -218,7 +246,10 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
 
       {/* Text layer */}
       <div ref={textLayerRef} style={textContainerStyle}>
-        {animate && hasTextAnimation(textStyle.animation) ? (
+        {textStyle.mandarin ? (
+          <MandarinText key={animate ? text + JSON.stringify(textStyle.animation) : undefined}
+            text={text} m={textStyle.mandarin} style={textP} anim={animate ? textStyle.animation : undefined} />
+        ) : animate && hasTextAnimation(textStyle.animation) ? (
           // key restarts the entrance whenever the slide text or settings change
           <AnimatedText key={text + JSON.stringify(textStyle.animation)}
             text={text} anim={textStyle.animation} style={textP} />

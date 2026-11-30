@@ -35,6 +35,24 @@ function migrate(db: Database.Database) {
     word     TEXT PRIMARY KEY,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
   )`)
+  // Mandarin songs (汉字 + pinyin + Indonesia) — their own tables, so clearing / re-importing the
+  // Indonesian song library never touches them (docs/IDE-LAGU-MANDARIN.md)
+  db.exec(`CREATE TABLE IF NOT EXISTS songs_zh (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT NOT NULL,
+    source     TEXT,                         -- imported file name
+    settings   TEXT,                         -- JSON presenter defaults, like songs.settings
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  )`)
+  db.exec(`CREATE TABLE IF NOT EXISTS songs_zh_slides (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    song_id     INTEGER NOT NULL REFERENCES songs_zh(id) ON DELETE CASCADE,
+    slide_order INTEGER NOT NULL,
+    label       TEXT,
+    rows        TEXT NOT NULL,               -- JSON [{ zh, py, id }]
+    UNIQUE(song_id, slide_order)
+  )`)
 }
 
 export function getPresenterDb(): DbInstance {

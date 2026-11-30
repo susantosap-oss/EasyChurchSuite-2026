@@ -31,6 +31,20 @@ export interface TextStyle {
   outlineColor: string
   lineHeight: number        // 1.0–3.0
   animation?: TextAnimation // optional — older scenes have none
+  /** Mandarin song: slide text is 汉字 / pinyin / Indonesia triplets, drawn with their own sizes */
+  mandarin?: MandarinLines
+}
+
+export interface MandarinLines {
+  pinyin: boolean           // show the pinyin line
+  indo: boolean             // show the Indonesian line
+  pinyinScale: number       // size relative to 汉字 (0.3–1)
+  indoScale: number
+  indoColor: string
+}
+
+export const DEFAULT_MANDARIN_LINES: MandarinLines = {
+  pinyin: true, indo: true, pinyinScale: 0.5, indoScale: 0.6, indoColor: '#fde68a',
 }
 
 export type TextEnterEffect =
@@ -106,6 +120,7 @@ export interface ServiceItem {
   mediaType?: MediaType
   groupAnimations?: Record<string, TextAnimation>  // per group ("Verse", "Chorus", …) — overrides textStyle.animation
   songId?: number          // songs.id in the database (songs only)
+  songZhId?: number        // songs_zh.id — Mandarin song (operated like a song, own library)
   bgPlaylist?: BgEntry[]   // operator's background playlist for this item
   activeBgId?: string      // bgPlaylist entry currently used on output (undefined = item background)
 }

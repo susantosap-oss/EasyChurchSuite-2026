@@ -251,7 +251,8 @@ export function applyAppDefaults(item: ServiceItem, s: AppSettings): ServiceItem
     return {
       ...item,
       background: { ...s.display1.songBackground },
-      textStyle: defaultTextStyle(s),
+      // a Mandarin song keeps its 汉字 / pinyin / Indonesia layout
+      textStyle: item.textStyle.mandarin ? { ...defaultTextStyle(s), mandarin: item.textStyle.mandarin } : defaultTextStyle(s),
       groupAnimations: defaultGroupAnimations(s),
     }
   }

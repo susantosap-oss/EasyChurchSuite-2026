@@ -23,7 +23,7 @@ interface Props {
 export function SchedulePanel({ service, activeItemId, liveItemId, onSelect, onDelete, onEditSong }: Props) {
   const [menu, setMenu] = useState<{ item: ServiceItem; pos: MenuPos } | null>(null)
   const menuItems = (item: ServiceItem): MenuItem[] => [
-    ...(item.type === 'song' ? [{ label: '📝  Edit Lagu', onSelect: () => onEditSong(item.id) }] : []),
+    ...(item.type === 'song' && !item.songZhId ? [{ label: '📝  Edit Lagu', onSelect: () => onEditSong(item.id) }] : []),
     { label: '✕  Hapus dari Urutan', onSelect: () => handleDelete(item.id), danger: true },
   ]
 

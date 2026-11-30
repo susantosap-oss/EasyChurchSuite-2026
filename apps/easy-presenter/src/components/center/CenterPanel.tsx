@@ -96,7 +96,7 @@ export function CenterPanel({
   }, [activeSlide?.text, isScripture])
 
   const [songSave, setSongSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const canSaveSong = isSong && !!songIdOf(item)
+  const canSaveSong = isSong && (!!songIdOf(item) || !!item.songZhId)
 
   useEffect(() => { setSongSave('idle') }, [item.id])
 
@@ -494,7 +494,7 @@ export function CenterPanel({
               onGoLive={onGoLiveSlide}
               isItemLive={isSongLive}
               onEditSlide={isMedia ? undefined : onEditSlide}
-              onEditAll={isSong ? onEditSong : undefined}
+              onEditAll={isSong && !item.songZhId ? onEditSong : undefined}
               groupAnimations={item.groupAnimations}
               onUpdateSlide={isSong && bgTab === 'tempo' ? onUpdateSlide : undefined}
             />
@@ -582,7 +582,7 @@ export function CenterPanel({
                                 {ownFont} slide punya font sendiri — ikut diganti
                               </span>
                             )}
-                            <span className="text-[9px] uppercase tracking-widest mt-1.5" style={{ color: '#64748b' }}>Ukuran font</span>
+                            <span className="text-[9px] uppercase tracking-widest mt-1.5" style={{ color: '#64748b' }}>{item.textStyle.mandarin ? 'Ukuran 汉字 (Mandarin)' : 'Ukuran font'}</span>
                             <FontSizeControl value={item.textStyle.fontSize} onChange={px => applyAll('fontSize', px)} />
                             {ownSize > 0 && (
                               <span className="text-[9px]" style={{ color: '#94a3b8' }}>
@@ -591,6 +591,49 @@ export function CenterPanel({
                             )}
                             <span className="text-[9px]" style={{ color: '#475569' }}>Teks panjang tetap mengecil otomatis agar muat</span>
                           </div>
+                          {item.textStyle.mandarin ? (() => {
+                            // Mandarin song: which lines show + their size (relative to 汉字) — all slides, live follows
+                            const m = item.textStyle.mandarin
+                            const setM = (patch: Partial<typeof m>) => onUpdateItem({ textStyle: { ...item.textStyle, mandarin: { ...m, ...patch } } })
+                            const line = (key: 'pinyin' | 'indo', scaleKey: 'pinyinScale' | 'indoScale', label: string) => (
+                              <div className="flex items-center gap-2">
+                                <label className="flex items-center gap-1.5 text-[11px] w-24 flex-shrink-0 cursor-pointer" style={{ color: '#e2e8f0' }}>
+                                  <input type="checkbox" checked={m[key]} onChange={e => setM({ [key]: e.target.checked })} />
+                                  {label}
+                                </label>
+                                <input type="range" min={30} max={100} step={5} value={Math.round(m[scaleKey] * 100)}
+                                  disabled={!m[key]} onKeyDown={e => e.stopPropagation()}
+                                  onChange={e => setM({ [scaleKey]: Number(e.target.value) / 100 })}
+                                  className="flex-1 min-w-0" title="Ukuran dibanding huruf 汉字" />
+                                <span className="text-[9px] font-mono w-16 text-right flex-shrink-0" style={{ color: '#64748b' }}
+                                  title={`${Math.round(m[scaleKey] * 100)}% dari 汉字`}>
+                                  {Math.round(m[scaleKey] * 100)}% · {Math.round(item.textStyle.fontSize * m[scaleKey])}px
+                                </span>
+                              </div>
+                            )
+                            return (
+                              <div className="flex-1 min-w-0 self-stretch flex flex-col justify-center gap-1.5 rounded-lg px-3 py-2"
+                                style={{ background: '#0f1117', border: '1px solid #2a3347' }}>
+                                <span className="text-[9px] uppercase tracking-widest" style={{ color: '#64748b' }}>Ukuran baris 中文</span>
+                                {/* 汉字 = the song's font size; pinyin / Indonesia follow it as a share */}
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] w-24 flex-shrink-0 pl-5" style={{ color: '#e2e8f0', fontFamily: '"Microsoft YaHei", sans-serif' }}>汉字</span>
+                                  <input type="range" min={24} max={300} step={2} value={item.textStyle.fontSize}
+                                    onKeyDown={e => e.stopPropagation()}
+                                    onChange={e => applyAll('fontSize', Number(e.target.value))}
+                                    className="flex-1 min-w-0" title="Ukuran huruf Mandarin (px, layar 1920)" />
+                                  <span className="text-[9px] font-mono w-16 text-right flex-shrink-0" style={{ color: '#64748b' }}>{item.textStyle.fontSize}px</span>
+                                </div>
+                                {line('pinyin', 'pinyinScale', 'Pinyin')}
+                                {line('indo', 'indoScale', 'Indonesia')}
+                                <label className="flex items-center gap-2 text-[11px]" style={{ color: '#94a3b8' }}>
+                                  Warna Indonesia
+                                  <input type="color" value={m.indoColor} onChange={e => setM({ indoColor: e.target.value })}
+                                    className="w-8 h-5 rounded cursor-pointer p-0" style={{ background: 'transparent', border: '1px solid #2a3347' }} />
+                                </label>
+                              </div>
+                            )
+                          })() : (
                           <div className="flex-1 min-w-0 self-stretch flex flex-col items-center justify-center rounded-lg px-3 py-2"
                             style={{ background: '#0f1117', border: '1px solid #2a3347' }}>
                             <p className="text-lg truncate max-w-full"
@@ -601,6 +644,7 @@ export function CenterPanel({
                               AaBbCc 123 — Haleluya!
                             </p>
                           </div>
+                          )}
                         </div>
                       </div>
                     )

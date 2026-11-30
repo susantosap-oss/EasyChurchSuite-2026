@@ -50,7 +50,8 @@ export function SongLibrary({ onAdd }: Props) {
   // Keep cached defaults in sync when a song's settings are saved elsewhere
   useEffect(() => {
     const onSaved = (e: Event) => {
-      const { songId, settings } = (e as CustomEvent<SongSettingsSavedDetail>).detail
+      const { songId, zh, settings } = (e as CustomEvent<SongSettingsSavedDetail>).detail
+      if (zh) return
       setSongs(prev => prev.map(s => (s.id === songId ? { ...s, settings } : s)))
     }
     window.addEventListener(SONG_SETTINGS_SAVED, onSaved)

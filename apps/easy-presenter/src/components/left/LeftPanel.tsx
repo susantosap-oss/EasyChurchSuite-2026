@@ -6,11 +6,12 @@ import { SongLibrary } from './SongLibrary'
 import { ScriptureSearch } from './ScriptureSearch'
 import type { ScriptureAddPayload } from './ScriptureSearch'
 import { MediaLibrary } from './MediaLibrary'
+import { MandarinLibrary } from './MandarinLibrary'
 import type { MediaFile } from './MediaLibrary'
 import { SaveSceneModal, type SceneRef } from './SaveSceneModal'
 import type { ServiceItem } from '../types'
 
-type LibTab = 'songs' | 'scripture' | 'media'
+type LibTab = 'songs' | 'mandarin' | 'scripture' | 'media'
 
 interface Props {
   service: ServiceItem[]
@@ -40,6 +41,7 @@ export function LeftPanel({
 
   const tabs: { id: LibTab; label: string }[] = [
     { id: 'songs',     label: 'Lagu' },
+    { id: 'mandarin',  label: '中文' },
     { id: 'scripture', label: 'Alkitab' },
     { id: 'media',     label: 'Media' },
   ]
@@ -116,7 +118,8 @@ export function LeftPanel({
               <button
                 key={tab.id}
                 onClick={() => setLibTab(tab.id)}
-                className="px-2.5 py-1 rounded text-xs font-medium transition-colors"
+                title={tab.id === 'mandarin' ? 'Lagu Mandarin' : undefined}
+                className="px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap"
                 style={{
                   background:   libTab === tab.id ? '#1e2535' : 'transparent',
                   color:        '#ffffff',
@@ -131,6 +134,7 @@ export function LeftPanel({
           {/* Library content */}
           <div className="flex-1 overflow-hidden">
             {libTab === 'songs'     && <SongLibrary onAdd={onAddSong} />}
+            {libTab === 'mandarin'  && <MandarinLibrary onAdd={onAddSong} />}
             {libTab === 'scripture' && (
               <ScriptureSearch onAdd={onAddScripture} onQuickLaunch={onQuickLaunch} />
             )}

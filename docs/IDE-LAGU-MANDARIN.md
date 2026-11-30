@@ -1,51 +1,88 @@
-# Ide: Lagu Mandarin + Terjemahan (Ibadah Mandarin)
+# Lagu Mandarin (Ibadah Mandarin)
 
-> Status: **catatan / belum dikerjakan** — dibahas 2026-11-14.
+> Status: **keputusan sudah diambil, belum dikerjakan** — dibahas 2026-11-14, diputuskan 2026-11-30.
 
-## Kebutuhan
+## Keputusan
 
-Ibadah berbahasa Mandarin membutuhkan daftar lagu dengan lirik **Mandarin (汉字)** dan **terjemahannya**,
-ditampilkan bersamaan di layar.
+1. **Offline-first.** Semua fitur inti jalan tanpa internet. Internet hanya opsional (tidak ada fitur wajib online).
+2. **Tidak ada terjemahan otomatis** ID → Mandarin. Terjemahan mesin tidak bisa dinyanyikan (suku kata / melodi),
+   dan banyak lagu sudah punya versi Mandarin resmi. Lirik disiapkan **tim Mandarin**.
+3. **Sumber lagu: file PPT / Word** yang disiapkan tim Mandarin dengan format di bawah, lalu di-**import**.
+4. **Database lagu Mandarin terpisah** dari database lagu Indonesia:
+   - tab / library sendiri ("Lagu Mandarin"), pencarian tidak tercampur dengan lagu ID;
+   - **"Hapus semua lagu" + import ulang lagu ID tidak menyentuh lagu Mandarin** (dan sebaliknya).
+5. Lagu Mandarin masuk ke **jadwal (scene)** dan dioperasikan **seperti slide lagu** (bukan slide media):
+   klik slide, ←/→ atau A/D, Live, Clear, background playlist, Font tab, Tap Tempo — semua sama.
 
-## Contoh tampilan per slide
+## Tampilan per slide
 
 ```
         主啊，祢是我的力量          ← Mandarin (besar, utama)
-     Zhǔ a, nǐ shì wǒ de lìliàng     ← Pinyin (kecil, opsional)
-      Tuhan, Engkaulah kekuatanku    ← Terjemahan (sedang, warna beda)
+     Zhǔ a, nǐ shì wǒ de lìliàng     ← Pinyin (kecil)
+      Tuhan, Engkaulah kekuatanku    ← Indonesia (sedang, warna beda)
 ```
 
-Tiap baris punya gaya sendiri (ukuran, warna, miring) supaya jemaat mudah membedakan teks asli dan terjemahan.
+Tiap baris punya gaya sendiri (ukuran, warna, miring). Pinyin / Indonesia bisa disembunyikan per jadwal.
 
-## Pilihan cara
+## Format file untuk tim Mandarin
 
-| | A. Tanpa fitur baru | B. Lagu dwibahasa (disarankan) |
-|---|---|---|
-| Cara | Ketik Mandarin ↵ terjemahan dalam satu slide | Kolom terpisah per slide: **Mandarin**, **Pinyin**, **Terjemahan** |
-| Gaya per baris | Sama semua | Berbeda (ukuran / warna) |
-| Pinyin | Diketik manual | **Otomatis** dari huruf Mandarin (offline), bisa dikoreksi |
-| Display 2 / livestream | Ikut semua baris | Bisa diatur (mis. livestream hanya terjemahan) |
-| Subtitle Chroma (ATEM) | Bisa terlalu banyak baris | Pilih baris yang tampil (mis. Mandarin + terjemahan) |
-| Cari lagu | Judul saja | Judul Mandarin, **pinyin**, atau judul terjemahan |
+Format yang **sudah dipakai tim Mandarin saat ini: Mandarin – Pinyin – Indonesia.** Tidak perlu diubah.
 
-Saran: **B**, karena ibadah Mandarin rutin dan jumlah lagunya banyak.
+Aturan umum (berlaku untuk PPT dan Word):
+
+- Baris berisi huruf Mandarin (汉字) = **baris Mandarin**.
+- Baris **Pinyin** dikenali dengan mencocokkannya ke pinyin hasil hitungan dari baris Mandarin di atasnya
+  (jadi tetap terbaca walau diketik **tanpa** tanda nada, mis. `zhu a ni shi wo de li liang`).
+  Pinyin yang diketik tim **dipakai apa adanya** (sudah dikoreksi untuk 多音字);
+  hanya baris yang tidak punya pinyin yang diisi otomatis.
+- Baris huruf latin lainnya = **terjemahan Indonesia** (boleh kosong).
+- Pemasangan: Mandarin ke-1 ↔ Pinyin ke-1 ↔ Indonesia ke-1, dst. — berlaku baik untuk susunan
+  **per baris** (汉字 / pinyin / indo, 汉字 / pinyin / indo …) maupun **per blok**
+  (semua 汉字, lalu semua pinyin, lalu semua indo).
+
+### PowerPoint (.pptx)
+
+- **1 file = 1 lagu**. Nama file = judul lagu (mis. `主啊祢是我的力量 - Tuhan Engkaulah Kekuatanku.pptx`).
+- **1 slide PPT = 1 slide lagu.**
+- Label bagian (opsional) di baris pertama slide: `Verse 1`, `Reff`, `Bridge`, `副歌`…
+
+### Word (.docx)
+
+- **Boleh banyak lagu dalam satu file.**
+- Tiap lagu diawali baris `Judul: ...` (atau Heading 1).
+- **Baris kosong = pindah slide.**
+- Label bagian (opsional) di baris sendiri: `Verse 1`, `Reff`…
+
+Contoh (Word):
+
+```
+Judul: 主啊祢是我的力量 / Tuhan Engkaulah Kekuatanku
+
+Verse 1
+主啊，祢是我的力量
+Zhǔ a, nǐ shì wǒ de lìliàng
+Tuhan, Engkaulah kekuatanku
+祢是我的盼望
+Nǐ shì wǒ de pànwàng
+Engkaulah harapanku
+
+Reff
+...
+```
 
 ## Catatan teknis
 
 - **Font Mandarin:** Windows 10/11 sudah menyertakan **Microsoft YaHei** — tidak perlu install apa pun di PC gereja.
-- **Pinyin otomatis:** pakai library kecil yang jalan offline (mis. `pinyin-pro`); tetap bisa dikoreksi manual
-  karena ada huruf dengan lebih dari satu cara baca (多音字).
-- **Terjemahan otomatis:** tidak disarankan sebagai bawaan (butuh internet, kurang tepat untuk lirik rohani).
-  Terjemahan sebaiknya disiapkan tim gereja.
-- **Data:** tambahan kolom per slide di tabel `song_slides` (mis. `pinyin`, `translation`) + pengaturan per lagu
-  baris mana yang tampil di Display 1 / Display 2 / subtitle Chroma.
-- **Import:** kalau lagu sudah ada dalam file (Word / PowerPoint / EasyWorship / teks), buat import otomatis
-  yang memasangkan baris Mandarin dengan terjemahannya.
+- **Pinyin:** utamakan pinyin dari file tim. `pinyin-pro` (offline, ~300 KB) dipakai untuk
+  (a) mengenali baris pinyin dan (b) mengisi baris yang belum ada pinyinnya — tetap bisa dikoreksi di pratinjau.
+- **Data:** tabel terpisah (mis. `songs_zh` + `songs_zh_slides` dengan kolom `hanzi`, `pinyin`, `indonesian`),
+  sehingga clear/re-import lagu ID aman.
+- **Import:** parser .pptx / .docx lokal (offline), lalu layar **pratinjau** sebelum disimpan
+  (cek pasangan baris, perbaiki pinyin) — tidak ada perbaikan massal tanpa dilihat.
+- **Pindah PC:** ekspor/impor database lagu Mandarin ke satu file (flashdisk) dari laptop ke PC gereja.
+- **Ringan:** tidak ada model AI / terjemahan offline (ratusan MB, lambat di PC gereja yang lemah).
 
-## Pertanyaan yang perlu diputuskan
+## Pertanyaan yang masih terbuka
 
-1. **Pinyin perlu ditampilkan?** Atau cukup Mandarin + terjemahan?
-2. **Bahasa terjemahan:** Indonesia saja, atau Indonesia **dan** Inggris (tiga bahasa)?
-3. **Sumber lagu:** sudah ada file lagu Mandarin? Format apa (Word, PPT, EasyWorship, teks)?
-4. **Livestream / ATEM:** perlu tampilan berbeda dari proyektor? (mis. livestream hanya terjemahan)
-5. **Contoh lagu:** siapkan 1–2 lagu (lirik Mandarin + terjemahan) sebagai bahan uji.
+1. **Livestream / ATEM:** perlu baris berbeda dari proyektor? (mis. subtitle hanya Indonesia)
+2. **Contoh file:** minta tim Mandarin kirim 1–2 lagu (PPT dan/atau Word) sesuai format di atas sebagai bahan uji.

@@ -7,6 +7,7 @@ import { join, extname } from 'path'
 import { pathToFileURL } from 'url'
 import type { ConvertJob } from './ffmpeg.server'
 import { extractEmbeddedFonts, withTemporaryFonts } from './officeFonts.server'
+import { planFonts, saveFontReport, logMissingFonts, type FontReport } from './pptFonts.server'
 
 export type OfficeEngine = 'PowerPoint' | 'WPS' | 'LibreOffice'
 
@@ -75,6 +76,13 @@ $app = New-Object -ComObject $env:EC_PROGID
 try {
   $deck = $app.Presentations.Open($env:EC_IN, -1, 0, 0)
   try {
+    # Fonts this PC lacks → look-alikes ("from<TAB>to" per line), instead of PowerPoint's default font
+    if ($env:EC_REPLACE) {
+      foreach ($pair in ($env:EC_REPLACE -split [char]10)) {
+        $p = $pair -split [char]9
+        if ($p.Count -eq 2) { try { [void]$deck.Fonts.Replace($p[0], $p[1]) } catch {} }
+      }
+    }
     try { $deck.SaveAs($env:EC_OUT, 32) } catch { $deck.ExportAsFixedFormat($env:EC_OUT, 2) }
   } finally { $deck.Close() }
 } finally {
@@ -88,10 +96,10 @@ try {
 /** COM errors an unlicensed Office gives: files open by hand, but not for automation */
 const UNLICENSED = /0x80048240|0x8004824|licen|activat/i
 
-async function viaCom(engine: 'PowerPoint' | 'WPS', input: string, output: string): Promise<void> {
+async function viaCom(engine: 'PowerPoint' | 'WPS', input: string, output: string, replace: FontReport['replaced'] = []): Promise<void> {
   const progId = engine === 'PowerPoint' ? 'PowerPoint.Application' : 'KWPP.Application'
   const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', COM_SCRIPT],
-    COM_TIMEOUT, { EC_PROGID: progId, EC_IN: input, EC_OUT: output })
+    COM_TIMEOUT, { EC_PROGID: progId, EC_IN: input, EC_OUT: output, EC_REPLACE: replace.map(r => `${r.from}\t${r.to}`).join('\n') })
   if (r.code !== 0 || !existsSync(output)) {
     if (UNLICENSED.test(r.out)) throw new Error(`${engine}: lisensi tidak aktif (tidak bisa dipakai otomatis)`)
     const line = r.out.split('\n').map(s => s.trim()).filter(Boolean).find(s => !s.startsWith('At ') && !s.startsWith('+')) ?? ''
@@ -150,7 +158,13 @@ export function enqueueOfficeConversion(dir: string, file: string): ConvertJob {
       // WPS and LibreOffice ignore fonts embedded in the PPTX — hand them over for the conversion
       let fonts: string[] | null = null
       const embeddedFonts = async () => (fonts ??= await extractEmbeddedFonts(input, join(workDir, 'fonts')))
+      // Fonts the slides use that this PC lacks: lend shipped / church fonts, else a look-alike
+      const plan = await planFonts(input).catch(() => null)
+      const lent = plan?.files ?? []
+      const replace = plan?.report.replaced ?? []
+      if (plan) job.fonts = plan.report
       let done = false
+      let usedEngine: OfficeEngine | null = null
 
       for (const engine of ['PowerPoint', 'WPS'] as const) {
         if (done || !(engine === 'PowerPoint' ? await hasPowerPoint() : await hasWps())) continue
@@ -158,10 +172,12 @@ export function enqueueOfficeConversion(dir: string, file: string): ConvertJob {
         // Written inside the work folder first, so a half-written PDF never shows in the library
         const tmp = join(workDir, `${engine}.pdf`)
         try {
-          if (engine === 'PowerPoint') await viaCom(engine, input, tmp)
-          else await withTemporaryFonts(await embeddedFonts(), () => viaCom(engine, input, tmp))
+          // PowerPoint reads fonts embedded in the PPTX itself; WPS gets them handed over
+          if (engine === 'PowerPoint') await withTemporaryFonts(lent, () => viaCom(engine, input, tmp, replace))
+          else await withTemporaryFonts([...await embeddedFonts(), ...lent], () => viaCom(engine, input, tmp, replace))
           renameSync(tmp, output)
           done = true
+          usedEngine = engine
         } catch (err) { fail(err) }
       }
 
@@ -169,8 +185,9 @@ export function enqueueOfficeConversion(dir: string, file: string): ConvertJob {
       if (soffice) {
         job.encoder = 'LibreOffice'
         try {
-          await withTemporaryFonts(await embeddedFonts(), () => viaLibreOffice(soffice, input, output, workDir))
+          await withTemporaryFonts([...await embeddedFonts(), ...lent], () => viaLibreOffice(soffice, input, output, workDir))
           done = true
+          usedEngine = 'LibreOffice'
         } catch (err) { fail(err) }
       }
 
@@ -181,6 +198,14 @@ export function enqueueOfficeConversion(dir: string, file: string): ConvertJob {
       }
       if (existsSync(input)) unlinkSync(input)
       moveSpeakerMark(dir, file, target)
+      if (plan) {
+        // LibreOffice cannot take look-alikes — those fonts were drawn with its own substitutes
+        const report: FontReport = usedEngine === 'LibreOffice'
+          ? { ...plan.report, replaced: [], missing: [...plan.report.missing, ...plan.report.replaced.map(r => r.from)] }
+          : plan.report
+        job.fonts = report
+        try { saveFontReport(target, report); logMissingFonts(report) } catch { /* notes only */ }
+      }
       job.state = 'done'
       job.progress = 1
     } catch (err) {

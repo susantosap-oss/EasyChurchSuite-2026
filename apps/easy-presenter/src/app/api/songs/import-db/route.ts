@@ -38,9 +38,16 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const { imported, skipped, ids } = insertSongs(songs)
+    // Step 1 (check=1): nothing is saved — list the songs whose title is already in the library
+    if (form.get('check')) return NextResponse.json({ check: true, total: songs.length, duplicates: findDuplicates(songs) })
+
+    // Step 2: titles (lowercase) the operator chose to overwrite; every other existing title is skipped
+    let replace = new Set<string>()
+    try { replace = new Set((JSON.parse(String(form.get('replace') ?? '[]')) as string[]).map(t => t.toLowerCase())) } catch { /* none */ }
+
+    const { imported, replaced, skipped, ids } = insertSongs(songs, replace)
     invalidateSpellDict()
-    return NextResponse.json({ success: true, imported, skipped, total: songs.length, ids })
+    return NextResponse.json({ success: true, imported, replaced, skipped, total: songs.length, ids })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return NextResponse.json({ error: msg }, { status: 500 })
@@ -368,32 +375,83 @@ function extractSingleTable(db: import('better-sqlite3').Database, table: string
 
 // ── Insert into presenter DB ──────────────────────────────────────────────────
 
-function insertSongs(songs: SongData[]) {
-  const db = getPresenterDb() as unknown as import('better-sqlite3').Database
+const titleKey = (t: string) => t.trim().toLowerCase()
 
-  const existing = new Set(
-    (db.prepare('SELECT LOWER(title) as t FROM songs').all() as { t: string }[]).map(r => r.t)
-  )
+/** Library songs by title key (first one wins when the library already holds a title twice) */
+function libraryByTitle(db: import('better-sqlite3').Database) {
+  const map = new Map<string, { id: number; title: string; artist: string }>()
+  for (const s of db.prepare('SELECT id, title, artist FROM songs ORDER BY id').all() as { id: number; title: string; artist: string }[]) {
+    const k = titleKey(s.title)
+    if (!map.has(k)) map.set(k, s)
+  }
+  return map
+}
+
+/** Songs in the file whose title is already in the library (each title once) */
+function findDuplicates(songs: SongData[]) {
+  const db = getPresenterDb() as unknown as import('better-sqlite3').Database
+  const lib = libraryByTitle(db)
+  const counts = new Map((db.prepare('SELECT song_id, COUNT(*) AS n FROM song_slides GROUP BY song_id').all() as { song_id: number; n: number }[])
+    .map(r => [r.song_id, r.n]))
+  const seen = new Set<string>()
+  const out: { key: string; title: string; oldArtist: string; newArtist: string; oldSlides: number; newSlides: number }[] = []
+  for (const s of songs) {
+    const k = titleKey(s.title)
+    if (!k || seen.has(k)) continue
+    seen.add(k)
+    const old = lib.get(k)
+    if (old) out.push({
+      key: k, title: old.title, oldArtist: old.artist ?? '', newArtist: (s.artist ?? '').trim(),
+      oldSlides: counts.get(old.id) ?? 0, newSlides: s.slides.length,
+    })
+  }
+  return out
+}
+
+/**
+ * Save the songs. A title already in the library is overwritten only when it is in `replace`
+ * (lyrics + artist; the song's saved settings stay), otherwise skipped. A title that appears twice
+ * in the file is imported once.
+ */
+function insertSongs(songs: SongData[], replace: Set<string>) {
+  const db = getPresenterDb() as unknown as import('better-sqlite3').Database
+  const lib = libraryByTitle(db)
 
   const insertSong  = db.prepare('INSERT INTO songs(title, artist) VALUES (?, ?)')
+  const updateSong  = db.prepare(`UPDATE songs SET artist = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
+  const clearSlides = db.prepare('DELETE FROM song_slides WHERE song_id = ?')
   const insertSlide = db.prepare('INSERT INTO song_slides(song_id, slide_order, label, lyrics) VALUES (?, ?, ?, ?)')
 
   let imported = 0
+  let replaced = 0
   let skipped  = 0
   const ids: number[] = []
+  const seen = new Set<string>()
 
   const run = db.transaction(() => {
     for (const song of songs) {
-      if (!song.title.trim() || existing.has(song.title.toLowerCase())) { skipped++; continue }
-      const { lastInsertRowid } = insertSong.run(song.title.trim(), song.artist.trim())
-      ids.push(Number(lastInsertRowid))
+      const k = titleKey(song.title)
+      if (!k || seen.has(k)) { skipped++; continue }
+      seen.add(k)
+      const old = lib.get(k)
+      let id: number
+      if (old) {
+        if (!replace.has(k)) { skipped++; continue }
+        id = old.id
+        updateSong.run((song.artist ?? '').trim() || old.artist || '', id)
+        clearSlides.run(id)
+        replaced++
+      } else {
+        id = Number(insertSong.run(song.title.trim(), (song.artist ?? '').trim()).lastInsertRowid)
+        imported++
+      }
+      ids.push(id)
       song.slides.forEach((s, i) => {
-        insertSlide.run(lastInsertRowid, i + 1, s.label || `Slide ${i + 1}`, s.lyrics || '')
+        insertSlide.run(id, i + 1, s.label || `Slide ${i + 1}`, s.lyrics || '')
       })
-      imported++
     }
   })
   run()
 
-  return { imported, skipped, ids }
+  return { imported, replaced, skipped, ids }
 }

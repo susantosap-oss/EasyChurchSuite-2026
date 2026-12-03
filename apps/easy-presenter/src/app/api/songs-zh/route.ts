@@ -37,12 +37,15 @@ export async function GET() {
 }
 
 /**
- * Save imported songs. A song whose title already exists is replaced (lyrics only — its saved
- * presenter settings stay), so the team can fix a file and import it again.
+ * Save imported songs. A song whose title already exists follows its `onDuplicate`: 'replace'
+ * (default — lyrics only, its saved presenter settings stay, so a fixed file can be imported again)
+ * or 'skip' (the old song stays untouched).
  */
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json() as { songs: { title: string; source?: string; slides: { label: string; rows: ZhRow[] }[] }[] }
+    const body = await req.json() as {
+      songs: { title: string; source?: string; onDuplicate?: 'skip' | 'replace'; slides: { label: string; rows: ZhRow[] }[] }[]
+    }
     const list = (body.songs ?? []).filter(s => s.title?.trim() && s.slides?.length)
     if (!list.length) return NextResponse.json({ error: 'Tidak ada lagu untuk disimpan' }, { status: 400 })
 
@@ -53,19 +56,20 @@ export async function POST(req: NextRequest) {
     const clear  = conn.prepare('DELETE FROM songs_zh_slides WHERE song_id = ?')
     const addSl  = conn.prepare('INSERT INTO songs_zh_slides(song_id, slide_order, label, rows) VALUES (?, ?, ?, ?)')
 
-    let added = 0, replaced = 0
+    let added = 0, replaced = 0, skipped = 0
     conn.transaction(() => {
       for (const s of list) {
         const title = s.title.trim()
         const old = find.get(title) as { id: number } | undefined
         let id: number
+        if (old && s.onDuplicate === 'skip') { skipped++; continue }
         if (old) { id = old.id; touch.run(s.source ?? null, id); clear.run(id); replaced++ }
         else { id = Number(insert.run(title, s.source ?? null).lastInsertRowid); added++ }
         s.slides.forEach((sl, i) => addSl.run(id, i + 1, sl.label || `Slide ${i + 1}`,
           JSON.stringify(sl.rows.map(r => ({ zh: r.zh ?? '', py: r.py ?? '', id: r.id ?? '' })))))
       }
     })()
-    return NextResponse.json({ success: true, added, replaced })
+    return NextResponse.json({ success: true, added, replaced, skipped })
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 503 })
   }

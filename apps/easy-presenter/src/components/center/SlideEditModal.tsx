@@ -5,6 +5,7 @@ import type { Slide, ServiceItem, SlideBackground, TextStyle, VerticalPosition, 
 import { DEFAULT_SCRIPTURE_BG, DEFAULT_TEXT_STYLE } from '../types'
 
 const FONTS = [
+  { label: 'Tahoma', value: 'Tahoma, sans-serif' },
   { label: 'Inter', value: 'Inter, sans-serif' },
   { label: 'Arial', value: 'Arial, sans-serif' },
   { label: 'Segoe UI', value: "'Segoe UI', sans-serif" },

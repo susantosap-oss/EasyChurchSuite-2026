@@ -74,7 +74,7 @@ export const DEFAULT_TEXT_ANIMATION: TextAnimation = {
 }
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
-  fontFamily: 'Inter, sans-serif',
+  fontFamily: 'Tahoma, sans-serif',
   fontSize: 72,
   fontWeight: 'normal',
   textAlign: 'center',
@@ -123,6 +123,25 @@ export interface ServiceItem {
   songZhId?: number        // songs_zh.id — Mandarin song (operated like a song, own library)
   bgPlaylist?: BgEntry[]   // operator's background playlist for this item
   activeBgId?: string      // bgPlaylist entry currently used on output (undefined = item background)
+  imageFill?: ImageFill    // presentation pages that are not 16:9 (4:3): what fills the sides (undefined = Settings default)
+}
+
+/**
+ * Sides of a presentation page that is not 16:9 (e.g. 4:3), the page itself stays whole in the middle:
+ * blur  = the page itself, enlarged and blurred behind it (like CapCut)
+ * bg    = the item's Background Playlist pick, blurred (no pick → blur)
+ * black = black bars
+ */
+export type ImageFill = 'blur' | 'bg' | 'black'
+
+export const IMAGE_FILL_LABEL: Record<ImageFill, string> = {
+  blur: 'Blur slide', bg: 'Blur background', black: 'Hitam',
+}
+
+/** The fill a deck really uses: the item's own choice or the default; 'bg' without a playlist pick → 'blur' */
+export function resolveImageFill(item: ServiceItem, fallback: ImageFill): ImageFill {
+  const fill = item.imageFill ?? fallback
+  return fill === 'bg' && !pickedBackground(item) ? 'blur' : fill
 }
 
 export interface BgEntry {

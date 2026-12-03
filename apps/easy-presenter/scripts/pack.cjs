@@ -7,6 +7,7 @@
 //   vendor/seed/easy_bible.db             node scripts/make-seed.cjs
 //   vendor/better-sqlite3/better_sqlite3.node   prebuild for Electron's ABI
 //   vendor/backgrounds/                    node scripts/make-backgrounds.cjs D:/Background (optional)
+//   vendor/fonts/                          python scripts/fetch-fonts.py (free fonts for PPTX → PDF, optional)
 //                                         (better-sqlite3-v<ver>-electron-v<abi>-win32-x64.tar.gz)
 //
 // The app is assembled in release/stage with a dependency-free package.json, so electron-builder
@@ -107,6 +108,11 @@ const bundledBg = path.join(vendor, 'backgrounds')
 fs.mkdirSync(path.join(stage, 'backgrounds'), { recursive: true })
 if (fs.existsSync(bundledBg)) fs.cpSync(bundledBg, path.join(stage, 'backgrounds'), { recursive: true })
 else console.log('  (no vendor/backgrounds — installer ships without bundled backgrounds)')
+// Free fonts lent to PowerPoint / LibreOffice while a presentation becomes a PDF (never installed)
+const bundledFonts = path.join(vendor, 'fonts')
+fs.mkdirSync(path.join(stage, 'fonts'), { recursive: true })
+if (fs.existsSync(bundledFonts)) fs.cpSync(bundledFonts, path.join(stage, 'fonts'), { recursive: true })
+else console.log('  (no vendor/fonts — installer ships without bundled presentation fonts)')
 fs.cpSync(path.join(root, 'dist-electron'), path.join(stage, 'dist-electron'), { recursive: true })
 // Icon for the phone remote page (home-screen icon), read by the main process
 fs.mkdirSync(path.join(stage, 'assets'), { recursive: true })
@@ -132,7 +138,7 @@ const config = {
   electronDist: path.join(root, 'node_modules/electron/dist'),
   directories: { app: stage, output: release },
   files: ['dist-electron/**/*', 'assets/**/*', 'package.json'],
-  extraResources: ['server', 'ffmpeg', 'seed', 'backgrounds'].map(d => ({ from: path.join(stage, d), to: d, filter: ['**/*'] })),
+  extraResources: ['server', 'ffmpeg', 'seed', 'backgrounds', 'fonts'].map(d => ({ from: path.join(stage, d), to: d, filter: ['**/*'] })),
   npmRebuild: false,
   win: { target: [{ target: 'nsis', arch: ['x64'] }], icon },
   nsis: {

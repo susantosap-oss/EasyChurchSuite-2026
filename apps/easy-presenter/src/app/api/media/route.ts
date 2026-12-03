@@ -7,10 +7,13 @@ import { mediaDir, mediaKind, mediaFileUrl, displayName, isPlayable } from './sh
 import { resolveFfmpeg, probeVideo, conversionReasons, enqueueConversion, jobFor } from '@/lib/ffmpeg.server'
 import { getServerSettings } from '@/lib/settings.server'
 import { enqueueOfficeConversion } from '@/lib/office.server'
+import { fontReports, type FontReport } from '@/lib/pptFonts.server'
 
-const describe = (file: string, size: number) => ({
+const describe = (file: string, size: number, fonts?: Record<string, FontReport>) => ({
   file, name: displayName(file), kind: mediaKind(file), size, url: mediaFileUrl(file),
   playable: isPlayable(file), job: jobFor(file) ?? null,
+  // PDF made from a PPTX: fonts that were lent / replaced / missing during the conversion
+  fonts: fonts?.[file] ?? null,
 })
 
 /** List media library files (newest first) */
@@ -18,11 +21,12 @@ export async function GET() {
   try {
     const dir = mediaDir()
     if (!existsSync(dir)) return NextResponse.json({ files: [] })
+    const fonts = (() => { try { return fontReports() } catch { return {} } })()
     const files = readdirSync(dir)
       .filter(n => mediaKind(n))
       .map(n => ({ n, st: statSync(join(dir, n)) }))
       .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)
-      .map(({ n, st }) => describe(n, st.size))
+      .map(({ n, st }) => describe(n, st.size, fonts))
     return NextResponse.json({ files })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

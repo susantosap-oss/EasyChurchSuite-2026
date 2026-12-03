@@ -65,6 +65,8 @@ export function remoteBg(e: BgEntry): RemoteBg {
 export type RemoteCommand =
   | { type: 'prev' | 'next' | 'live' | 'blank' | 'clear' }
   | { type: 'selectItem'; id: string }
+  /** Operator: move a service item one place up (-1) or down (+1) in the Urutan Ibadah */
+  | { type: 'moveItem'; id: string; delta: 1 | -1 }
   | { type: 'liveSlide'; itemId: string; slideId: string }
   /** Operator Bible search → put this verse on air (same as the search box in the app) */
   | { type: 'quick'; text: string; label: string; version?: string }

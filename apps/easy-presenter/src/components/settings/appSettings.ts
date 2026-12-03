@@ -1,5 +1,5 @@
 // Application-wide presenter defaults (Settings ⚙). Stored in app_settings as JSON.
-import type { SlideBackground, TextAnimation, TextStyle, ServiceItem, VerticalPosition, ItemType } from '../types'
+import type { SlideBackground, TextAnimation, TextStyle, ServiceItem, VerticalPosition, ItemType, ImageFill } from '../types'
 import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, DEFAULT_TEXT_ANIMATION } from '../types'
 
 export type TextPosition = 'top' | 'center' | 'bottom'
@@ -137,6 +137,8 @@ export interface AppSettings {
   animations: { verse: TextAnimation | null; chorus: TextAnimation | null; bridge: TextAnimation | null }
   /** Bible verses on the output: reference line above the quoted verse, e.g. Yoh 3:16 / “Karena begitu besar…” */
   scripture: { showReference: boolean }
+  /** Presentation pages that are not 16:9 (4:3): default fill of the sides (per file in the deck view) */
+  presentation: { imageFill: ImageFill }
   output: {
     display1: OutputTarget
     display2: OutputTarget & { mode: Display2Mode }
@@ -173,6 +175,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   animations: { verse: null, chorus: null, bridge: null },
   scripture: { showReference: true },
+  presentation: { imageFill: 'blur' },
   output: {
     display1: { enabled: true, displayId: null, chromaKey: 'off', chromaFor: 'both', subtitle: false, subtitleSize: 56 },
     display2: { enabled: false, displayId: null, mode: 'custom', chromaKey: 'off', chromaFor: 'both', subtitle: false, subtitleSize: 56 },
@@ -195,18 +198,24 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
 }
 
+const OLD_DEFAULT_FONT = 'Inter, sans-serif'
+
 /** Fill gaps from older saved JSON with defaults (one level deep per section) */
 export function normalizeSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
   const d = DEFAULT_APP_SETTINGS
   const r = raw ?? {}
-  const disp = (x: Partial<DisplaySettings> | undefined, def: DisplaySettings): DisplaySettings => ({
-    ...def, ...x, text: { ...def.text, ...x?.text },
-  })
+  const disp = (x: Partial<DisplaySettings> | undefined, def: DisplaySettings): DisplaySettings => {
+    const text = { ...def.text, ...x?.text }
+    // Inter was the default slide font before Tahoma — settings that still hold it follow the new default
+    if (text.fontFamily === OLD_DEFAULT_FONT) text.fontFamily = def.text.fontFamily
+    return { ...def, ...x, text }
+  }
   return {
     display1: disp(r.display1, d.display1),
     display2: disp(r.display2, d.display2),
     animations: { ...d.animations, ...r.animations },
     scripture: { ...d.scripture, ...r.scripture },
+    presentation: { ...d.presentation, ...r.presentation },
     output: {
       display1: normalizeTarget(d.output.display1, r.output?.display1),
       display2: normalizeTarget(d.output.display2, r.output?.display2),

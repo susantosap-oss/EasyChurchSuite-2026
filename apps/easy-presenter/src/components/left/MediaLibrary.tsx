@@ -13,6 +13,16 @@ export interface MediaFile {
   pages?: string[]   // mediaType 'slides': one image URL per page
   playable?: boolean // false = needs conversion before it can be shown
   job?: ConvertJob | null
+  /** PDF made from a PPTX: what happened to its fonts */
+  fonts?: FontReport | null
+}
+
+interface FontReport {
+  used: string[]
+  embedded: string[]
+  lent: string[]
+  replaced: { from: string; to: string }[]
+  missing: string[]
 }
 
 interface ConvertJob {
@@ -36,6 +46,7 @@ interface ServerMedia {
   playable?: boolean
   job?: (ConvertJob & { file: string }) | null
   note?: string | null
+  fonts?: FontReport | null
 }
 
 const TYPE_ICONS: Record<MediaFile['mediaType'], string> = {
@@ -59,7 +70,7 @@ const ACCEPT_RE = /\.(jpe?g|png|webp|gif|mp4|mov|webm|m4v|avi|mkv|wmv|mpe?g|flv|
 
 const fromServer = (m: ServerMedia): MediaFile => ({
   id: m.file, name: m.name, url: m.url, mediaType: m.kind, size: m.size,
-  playable: m.playable ?? true, job: m.job ?? null,
+  playable: m.playable ?? true, job: m.job ?? null, fonts: m.fonts ?? null,
 })
 
 const isBusy = (f: MediaFile) => f.job?.state === 'queued' || f.job?.state === 'converting'
@@ -115,6 +126,7 @@ export function MediaLibrary({ onAdd }: Props) {
   const [pdfConv, setPdfConv]       = useState<{ id: string; done: number; total: number } | null>(null)
   const [confirmDel, setConfirmDel] = useState<string | null>(null)
   const [error, setError]           = useState('')
+  const [fontInfo, setFontInfo]     = useState<string | null>(null)   // file whose font details are open
 
   // Files are stored on the server (data/media) — reload the list on mount
   useEffect(() => {
@@ -364,6 +376,25 @@ export function MediaLibrary({ onAdd }: Props) {
                     </span>
                     Speaker
                   </button>
+                )}
+                {/* PDF from a PPTX: fonts this PC lacked (replaced by a look-alike / PowerPoint's choice) */}
+                {file.fonts && (file.fonts.replaced.length > 0 || file.fonts.missing.length > 0) && (
+                  <button onClick={() => setFontInfo(fontInfo === file.id ? null : file.id)}
+                    className="block mt-0.5 text-[9px] leading-tight text-left" style={{ color: '#fbbf24' }}
+                    title="Font di PPTX yang tidak ada di PC ini — klik untuk detail">
+                    🔤 {[file.fonts.replaced.length && `${file.fonts.replaced.length} font diganti`,
+                      file.fonts.missing.length && `${file.fonts.missing.length} font tidak ada`].filter(Boolean).join(' · ')} {fontInfo === file.id ? '▲' : '▼'}
+                  </button>
+                )}
+                {fontInfo === file.id && file.fonts && (
+                  <div className="mt-1 px-2 py-1.5 rounded text-[9px] leading-snug space-y-0.5"
+                    style={{ background: '#1c1405', border: '1px solid #78350f', color: '#fde68a' }}>
+                    {file.fonts.replaced.map(r => <div key={r.from}>{r.from} → <b>{r.to}</b> (mirip)</div>)}
+                    {file.fonts.missing.map(m => <div key={m}>{m} → dipilih PowerPoint</div>)}
+                    <div style={{ color: '#94a3b8' }}>
+                      Agar persis: minta PDF dari pembicara, atau tambahkan file font di ⚙ Pengaturan → Teks → Font Presentasi, lalu upload ulang PPTX-nya.
+                    </div>
+                  </div>
                 )}
                 {busy && (
                   <div className="h-0.5 mt-1 rounded-full overflow-hidden" style={{ background: '#1e2535' }}>

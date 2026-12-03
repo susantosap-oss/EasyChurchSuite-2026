@@ -44,6 +44,10 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .it b{display:block;font-size:13px;color:#93c5fd;margin-bottom:2px}.it.lv b{color:#fca5a5}
 .it span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line;font-size:14px;color:#cbd5e1}
 .it i{font-style:normal;font-size:12px;color:#64748b}
+.itrow{display:flex;gap:6px;align-items:stretch;margin-bottom:6px}.itrow .it{margin-bottom:0;flex:1;min-width:0}
+.mv{display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+.mv button{flex:1;width:44px;border-radius:8px;background:#1e293b;border:1px solid #334155;color:#cbd5e1;font-size:14px}
+.mv button:disabled{opacity:.25}
 .it.pic{display:flex;align-items:center;gap:10px}
 .it.pic img{width:96px;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:6px;flex-shrink:0}
 .empty{color:#64748b;text-align:center;padding:24px 8px;font-size:14px}
@@ -196,11 +200,22 @@ function renderOperator() {
   } else {
     if (!S.items.length) { list.appendChild(el('div', 'empty', 'Urutan Ibadah kosong')); return }
     S.items.forEach(function (it, i) {
+      var row = el('div', 'itrow');
       var b = el('button', 'it' + (it.id === S.liveItemId && S.isLive ? ' lv' : it.id === S.activeItemId ? ' act' : ''));
       b.appendChild(el('b', null, (i + 1) + '. ' + it.title));
       b.appendChild(el('i', null, it.kind + (it.subtitle ? ' · ' + it.subtitle : '')));
       b.onclick = function () { send({ type: 'selectItem', id: it.id }); tab = 'slides'; renderOperator() };
-      list.appendChild(b);
+      row.appendChild(b);
+      if (S.items.length > 1) {
+        var mv = el('div', 'mv');
+        var up = el('button', null, '▲'), dn = el('button', null, '▼');
+        up.disabled = i === 0; dn.disabled = i === S.items.length - 1;
+        up.onclick = function () { send({ type: 'moveItem', id: it.id, delta: -1 }) };
+        dn.onclick = function () { send({ type: 'moveItem', id: it.id, delta: 1 }) };
+        mv.appendChild(up); mv.appendChild(dn);
+        row.appendChild(mv);
+      }
+      list.appendChild(row);
     });
   }
 }

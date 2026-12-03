@@ -1,6 +1,10 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { DupToggle, DupBulkBar, type DupMode } from '../shared/DupChoice'
+
+/** A song in the file whose title is already in the library (from the check step) */
+interface DupSong { key: string; title: string; oldArtist: string; newArtist: string; oldSlides: number; newSlides: number }
 
 interface Props {
   onClose: () => void
@@ -25,8 +29,16 @@ const FORMAT_EXAMPLE = `{
 export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Props) {
   const fileRef  = useRef<HTMLInputElement>(null)
   const [files, setFiles]     = useState<File[]>([])
-  const [status, setStatus]   = useState<'idle' | 'importing' | 'done' | 'error'>('idle')
-  const [result, setResult]   = useState<{ imported?: number; skipped?: number; total?: number } | null>(null)
+  const [status, setStatus]   = useState<'idle' | 'checking' | 'review' | 'importing' | 'done' | 'error'>('idle')
+  const [result, setResult]   = useState<{ imported?: number; replaced?: number; skipped?: number; total?: number } | null>(null)
+  // Titles in the file that are already in the library, and Lewati / Timpa per title
+  const [dups, setDups]       = useState<DupSong[]>([])
+  const [choice, setChoice]   = useState<Record<string, DupMode>>({})
+  const replaceKeys = dups.filter(d => choice[d.key] === 'replace').map(d => d.key)
+  const reviewRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (status === 'review') reviewRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [status])
   const [error, setError]     = useState('')
   const [showFormat, setShowFormat] = useState(false)
   // Typo check of the imported songs: null = not run / running
@@ -54,7 +66,7 @@ export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Prop
 
   const pickFiles = (list: FileList | null) => {
     const picked = Array.from(list ?? []).filter(f => /\.(db|json|mb)$/i.test(f.name))
-    if (picked.length) { setFiles(picked); setError(''); setStatus('idle'); setResult(null) }
+    if (picked.length) { setFiles(picked); setError(''); setStatus('idle'); setResult(null); setDups([]); setChoice({}) }
   }
 
   const names     = files.map(f => f.name.toLowerCase())
@@ -68,19 +80,43 @@ export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Prop
     : ewSongs && !ewWords ? 'SongWords.db (EasyWorship 6/7) atau Songs.MB (EasyWorship 2009/lama)'
     : null
 
+  // Step 1: read the files without saving — titles already in the library are listed for a choice
   const handleImport = async () => {
     if (!files.length) { setError('Pilih file terlebih dahulu'); return }
+    setStatus('checking')
+    setError('')
+    try {
+      const form = new FormData()
+      files.forEach(f => form.append('file', f))
+      form.append('check', '1')
+      const res  = await fetch('/api/songs/import-db/', { method: 'POST', body: form })
+      const json = await res.json() as { duplicates?: DupSong[]; error?: string }
+      if (!res.ok || json.error) throw new Error(json.error ?? 'Gagal membaca file')
+      const list = json.duplicates ?? []
+      if (!list.length) { await runImport([]); return }
+      setDups(list)
+      setChoice(Object.fromEntries(list.map(d => [d.key, 'skip' as DupMode])))
+      setStatus('review')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Terjadi kesalahan')
+      setStatus('error')
+    }
+  }
+
+  // Step 2: save, overwriting only the titles set to Timpa
+  const runImport = async (replace: string[]) => {
     setStatus('importing')
     setError('')
     try {
       const form = new FormData()
       files.forEach(f => form.append('file', f))
+      form.append('replace', JSON.stringify(replace))
       const res  = await fetch('/api/songs/import-db/', { method: 'POST', body: form })
       const json = await res.json() as {
-        success?: boolean; imported?: number; skipped?: number; total?: number; ids?: number[]; error?: string
+        success?: boolean; imported?: number; replaced?: number; skipped?: number; total?: number; ids?: number[]; error?: string
       }
       if (!res.ok || json.error) throw new Error(json.error ?? 'Gagal import')
-      setResult({ imported: json.imported, skipped: json.skipped, total: json.total })
+      setResult({ imported: json.imported, replaced: json.replaced, skipped: json.skipped, total: json.total })
       setStatus('done')
       onImported()
       // Check the new songs for typos right away
@@ -192,7 +228,7 @@ export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Prop
               <span style={{ color: '#f1f5f9' }}>.json</span>
               {' '}— format standar EasyChurch Suite (lihat contoh di atas)
             </p>
-            <p style={{ color: '#374151' }}>Lagu dengan judul yang sama dilewati (tidak duplikat)</p>
+            <p style={{ color: '#64748b' }}>Bila ada judul yang sudah ada di Pustaka, Anda bisa memilih per lagu: Lewati atau Timpa</p>
           </div>
 
           {/* File picker */}
@@ -284,13 +320,38 @@ export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Prop
             </div>
           )}
 
+          {/* Same titles: Lewati / Timpa per song before anything is saved */}
+          {status === 'review' && dups.length > 0 && (
+            <div className="space-y-2" ref={reviewRef}>
+              <DupBulkBar count={dups.length} replaceCount={replaceKeys.length}
+                onAll={v => setChoice(Object.fromEntries(dups.map(d => [d.key, v])))} />
+              <div className="rounded-xl overflow-y-auto" style={{ maxHeight: 260, border: '1px solid #2a3347', background: '#0f1117' }}>
+                {dups.map(d => (
+                  <div key={d.key} className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: '1px solid #1e2535' }}>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium truncate" style={{ color: '#f1f5f9' }}>{d.title}</p>
+                      <p className="text-[10px] truncate" style={{ color: '#64748b' }}>
+                        Lama: {d.oldSlides} slide{d.oldArtist ? ` · ${d.oldArtist}` : ''} → Baru: {d.newSlides} slide{d.newArtist ? ` · ${d.newArtist}` : ''}
+                      </p>
+                    </div>
+                    <DupToggle value={choice[d.key] ?? 'skip'} onChange={v => setChoice(c => ({ ...c, [d.key]: v }))} />
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px]" style={{ color: '#64748b' }}>
+                Lagu yang judulnya belum ada tetap diimport semua. Timpa hanya mengganti lirik — background / animasi yang tersimpan tetap.
+              </p>
+            </div>
+          )}
+
           {/* Success */}
           {status === 'done' && result && (
             <div className="px-4 py-3 rounded-xl space-y-1" style={{ background: '#14532d', border: '1px solid #166534' }}>
               <p className="text-sm font-bold" style={{ color: '#86efac' }}>✓ Import Berhasil!</p>
               <p className="text-xs" style={{ color: '#86efac' }}>
-                <strong>{result.imported}</strong> lagu diimport
-                {(result.skipped ?? 0) > 0 && <> · <strong>{result.skipped}</strong> dilewati (duplikat)</>}
+                <strong>{result.imported}</strong> lagu baru
+                {(result.replaced ?? 0) > 0 && <> · <strong>{result.replaced}</strong> ditimpa</>}
+                {(result.skipped ?? 0) > 0 && <> · <strong>{result.skipped}</strong> dilewati (judul sama)</>}
                 {' '}dari total {result.total} lagu
               </p>
               <p className="text-[10px]" style={{ color: '#4ade80' }}>
@@ -333,19 +394,28 @@ export function ImportSongsModal({ onClose, onImported, onReviewSpelling }: Prop
           >
             Tutup
           </button>
-          {status !== 'done' && (
+          {status === 'review' && (
+            <button
+              onClick={() => runImport(replaceKeys)}
+              className="px-5 py-2 rounded-lg text-sm font-semibold"
+              style={{ background: '#1d4ed8', color: 'white' }}
+            >
+              ⬆ Lanjutkan Import{replaceKeys.length ? ` (timpa ${replaceKeys.length})` : ''}
+            </button>
+          )}
+          {status !== 'done' && status !== 'review' && (
             <button
               onClick={handleImport}
-              disabled={!files.length || status === 'importing'}
+              disabled={!files.length || status === 'importing' || status === 'checking'}
               className="px-5 py-2 rounded-lg text-sm font-semibold"
               style={{
                 background: !files.length ? '#1e2535' : '#1d4ed8',
                 color:      !files.length ? '#475569' : 'white',
                 cursor:     !files.length ? 'not-allowed' : 'pointer',
-                opacity:    status === 'importing' ? 0.7 : 1,
+                opacity:    status === 'importing' || status === 'checking' ? 0.7 : 1,
               }}
             >
-              {status === 'importing' ? 'Mengimport...' : '⬆ Import Sekarang'}
+              {status === 'checking' ? 'Memeriksa judul…' : status === 'importing' ? 'Mengimport...' : '⬆ Import Sekarang'}
             </button>
           )}
         </div>

@@ -111,6 +111,7 @@ const FONT_SCRIPT = `
 Add-Type -Namespace EcFonts -Name Gdi -MemberDefinition @'
 [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern int AddFontResourceEx(string name, uint fl, IntPtr res);
 [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern bool RemoveFontResourceEx(string name, uint fl, IntPtr res);
+[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp, uint flags, uint timeout, out IntPtr result);
 '@
 $n = 0
 foreach ($f in ($env:EC_FONTS -split [char]10)) {
@@ -118,6 +119,9 @@ foreach ($f in ($env:EC_FONTS -split [char]10)) {
   if ($env:EC_ACTION -eq 'add') { $n += [EcFonts.Gdi]::AddFontResourceEx($f, 0, [IntPtr]::Zero) }
   elseif ([EcFonts.Gdi]::RemoveFontResourceEx($f, 0, [IntPtr]::Zero)) { $n++ }
 }
+# WM_FONTCHANGE to every window, so an already running PowerPoint sees the change too
+$r = [IntPtr]::Zero
+[void][EcFonts.Gdi]::SendMessageTimeout([IntPtr]0xffff, 0x001D, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r)
 $n
 `
 

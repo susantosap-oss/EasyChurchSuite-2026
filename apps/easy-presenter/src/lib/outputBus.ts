@@ -1,6 +1,6 @@
 // Live output state broadcast from the operator window to output windows (/output?display=N).
 // BroadcastChannel works between same-origin windows — browser tabs and Electron windows alike.
-import type { ItemType, SlideBackground, TextStyle } from '@/components/types'
+import type { ItemType, SlideBackground, TextStyle, ImageFill } from '@/components/types'
 import type { AppSettings, ChromaTarget } from '@/components/settings/appSettings'
 
 export const OUTPUT_CHANNEL = 'easychurch-output'
@@ -31,6 +31,8 @@ export interface OutputState {
   blank: boolean
   /** Live text slide (null = nothing on screen) */
   slide: { text: string; image?: string } | null
+  /** Sides of a non-16:9 slide picture (4:3 deck page) */
+  imageFill: ImageFill
   itemType: ItemType | null
   background: SlideBackground
   textStyle: TextStyle

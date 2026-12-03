@@ -19,6 +19,10 @@ data/backgrounds/
 data/slides/
 dist-electron/
 data/media/
+# PPTX → PDF font notes and the church font folder (runtime data)
+data/media-fonts.json
+data/font-log.json
+data/fonts/
 .next-prod/
 release/
 release-archive/

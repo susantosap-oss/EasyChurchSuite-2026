@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { readMandarinFile } from '@/lib/mandarinImport'
 import type { ZhSongDraft } from '@/lib/mandarin'
+import { DupToggle, DupBulkBar, type DupMode } from '../shared/DupChoice'
 
 interface Props {
   onClose: () => void
@@ -22,7 +23,14 @@ export function ImportMandarinModal({ onClose, onImported, existingTitles }: Pro
   const [reading, setReading] = useState(false)
   const [open, setOpen]     = useState<number | null>(0)
   const [saving, setSaving] = useState(false)
-  const [done, setDone]     = useState<{ added: number; replaced: number } | null>(null)
+  const [done, setDone]     = useState<{ added: number; replaced: number; skipped: number } | null>(null)
+  // Title already in the Mandarin library → Lewati / Timpa (per title, default Lewati)
+  const [choice, setChoice] = useState<Record<string, DupMode>>({})
+  const keyOf = (t: string) => t.trim().toLowerCase()
+  const dupKeys = [...new Set(songs.map(s => keyOf(s.title)).filter(k => existingTitles.has(k)))]
+  const modeOf = (t: string): DupMode => choice[keyOf(t)] ?? 'skip'
+  const replaceCount = dupKeys.filter(k => (choice[k] ?? 'skip') === 'replace').length
+  const toSave = songs.filter(s => !existingTitles.has(keyOf(s.title)) || modeOf(s.title) === 'replace')
 
   const pick = async (list: FileList | null) => {
     const files = Array.from(list ?? [])
@@ -50,12 +58,17 @@ export function ImportMandarinModal({ onClose, onImported, existingTitles }: Pro
     try {
       const res = await fetch('/api/songs-zh/', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ songs: songs.map(s => ({ title: s.title, source: s.source, slides: s.slides.map(sl => ({ label: sl.label, rows: sl.rows })) })) }),
+        body: JSON.stringify({ songs: songs.map(s => ({
+          title: s.title, source: s.source,
+          onDuplicate: existingTitles.has(keyOf(s.title)) ? modeOf(s.title) : 'replace',
+          slides: s.slides.map(sl => ({ label: sl.label, rows: sl.rows })),
+        })) }),
       })
-      const json = await res.json() as { added?: number; replaced?: number; error?: string }
+      const json = await res.json() as { added?: number; replaced?: number; skipped?: number; error?: string }
       if (!res.ok || json.error) throw new Error(json.error ?? 'Gagal menyimpan')
-      setDone({ added: json.added ?? 0, replaced: json.replaced ?? 0 })
+      setDone({ added: json.added ?? 0, replaced: json.replaced ?? 0, skipped: json.skipped ?? 0 })
       setSongs([])
+      setChoice({})
       onImported()
     } catch (e) {
       setErrors([e instanceof Error ? e.message : 'Gagal menyimpan'])
@@ -101,8 +114,14 @@ export function ImportMandarinModal({ onClose, onImported, existingTitles }: Pro
           ))}
           {done && (
             <div className="text-[11px] px-3 py-2 rounded-lg" style={{ background: '#0f2a1a', color: '#86efac' }}>
-              ✓ Tersimpan: {done.added} lagu baru{done.replaced ? `, ${done.replaced} lagu diganti (judul sama)` : ''}
+              ✓ Tersimpan: {done.added} lagu baru{done.replaced ? `, ${done.replaced} lagu ditimpa` : ''}
+              {done.skipped ? `, ${done.skipped} dilewati (judul sama)` : ''}
             </div>
+          )}
+
+          {dupKeys.length > 0 && (
+            <DupBulkBar count={dupKeys.length} replaceCount={replaceCount}
+              onAll={v => setChoice(Object.fromEntries(dupKeys.map(k => [k, v])))} />
           )}
 
           {songs.length > 0 && (
@@ -114,7 +133,9 @@ export function ImportMandarinModal({ onClose, onImported, existingTitles }: Pro
           )}
 
           {songs.map((song, si) => {
-            const replaces = existingTitles.has(song.title.trim().toLowerCase())
+            const k = keyOf(song.title)
+            const exists = existingTitles.has(k)
+            const twiceHere = songs.findIndex(s => keyOf(s.title) === k) !== si
             return (
               <div key={si} className="rounded-xl overflow-hidden" style={{ border: '1px solid #2a3347' }}>
                 <div className="flex items-center gap-2 px-3 py-2" style={{ background: '#1a2235' }}>
@@ -125,7 +146,12 @@ export function ImportMandarinModal({ onClose, onImported, existingTitles }: Pro
                     onKeyDown={e => e.stopPropagation()}
                     className="flex-1 min-w-0 bg-transparent text-xs font-semibold focus:outline-none"
                     style={{ color: '#f1f5f9', fontFamily: '"Microsoft YaHei", sans-serif' }} />
-                  {replaces && <span className="text-[9px] px-1.5 py-0.5 rounded" style={{ background: '#3b2f0b', color: '#fcd34d' }}>ganti yang lama</span>}
+                  {exists && <>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded flex-shrink-0" style={{ background: '#3b2f0b', color: '#fcd34d' }}>sudah ada</span>
+                    <DupToggle value={modeOf(song.title)} onChange={v => setChoice(c => ({ ...c, [k]: v }))} />
+                  </>}
+                  {twiceHere && <span className="text-[9px] px-1.5 py-0.5 rounded flex-shrink-0" style={{ background: '#3b1515', color: '#fca5a5' }}
+                    title="Judul ini muncul lebih dari sekali di daftar import — yang terakhir menimpa yang sebelumnya">dobel di daftar</span>}
                   <span className="text-[9px] flex-shrink-0" style={{ color: '#64748b' }}>{song.slides.length} slide · {song.source}</span>
                   <button onClick={() => setSongs(prev => prev.filter((_, j) => j !== si))}
                     className="text-[10px] px-1.5 rounded" style={{ color: '#fca5a5' }} title="Jangan import lagu ini">✕</button>
@@ -163,7 +189,7 @@ export function ImportMandarinModal({ onClose, onImported, existingTitles }: Pro
           <button onClick={save} disabled={!songs.length || saving || songs.some(s => !s.title.trim())}
             className="text-xs px-4 py-1.5 rounded-lg font-semibold"
             style={{ background: songs.length ? '#1d4ed8' : '#1e2535', color: songs.length ? '#fff' : '#475569' }}>
-            {saving ? 'Menyimpan…' : `Simpan ${songs.length || ''} lagu`}
+            {saving ? 'Menyimpan…' : `Simpan ${toSave.length} lagu${songs.length > toSave.length ? ` (lewati ${songs.length - toSave.length})` : ''}`}
           </button>
         </div>
       </div>

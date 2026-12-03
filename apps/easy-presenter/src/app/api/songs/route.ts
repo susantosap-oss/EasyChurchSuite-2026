@@ -33,11 +33,21 @@ export async function POST(req: NextRequest) {
       title: string
       artist?: string
       slides: Array<{ label: string; lyrics: string }>
+      /** Set once the operator saw that the title already exists: save it as a second song anyway */
+      allowDuplicate?: boolean
     }
 
     const { title, artist, slides } = body
     if (!title?.trim()) return NextResponse.json({ error: 'Title required' }, { status: 400 })
     if (!slides?.length) return NextResponse.json({ error: 'Slides required' }, { status: 400 })
+
+    // Same title already in the library → let the operator choose (Timpa / simpan sebagai lagu baru)
+    if (!body.allowDuplicate) {
+      const key = title.trim().toLowerCase()
+      const dup = (db.prepare('SELECT id, title, artist FROM songs').all() as { id: number; title: string; artist: string }[])
+        .find(s => s.title.trim().toLowerCase() === key)
+      if (dup) return NextResponse.json({ duplicate: dup }, { status: 409 })
+    }
 
     const result = db.prepare(
       'INSERT INTO songs(title, artist) VALUES (?, ?)'

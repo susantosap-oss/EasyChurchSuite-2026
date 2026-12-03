@@ -63,6 +63,8 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
   const [saving, setSaving]     = useState(false)
   const [error, setError]       = useState('')
   const [dbFailed, setDbFailed] = useState(false)
+  // New song whose title is already in the library: what is waiting to be saved + the existing song
+  const [dup, setDup] = useState<{ song: { id: number; title: string; artist: string }; title: string; slides: Array<{ label: string; lyrics: string }> } | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   // ── Typo check (Indonesian + English), runs while typing ──
@@ -171,13 +173,20 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
       }
       return
     }
+    await saveNew(saveTitle, saveSlides, false)
+  }
+
+  /** POST a new library song; a title that already exists stops and asks (see `dup`) unless allowed */
+  const saveNew = async (saveTitle: string, saveSlides: Array<{ label: string; lyrics: string }>, allowDuplicate: boolean) => {
+    setSaving(true)
     try {
       const res = await fetch('/api/songs/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: saveTitle.trim(), artist: artist.trim(), slides: saveSlides }),
+        body: JSON.stringify({ title: saveTitle.trim(), artist: artist.trim(), slides: saveSlides, allowDuplicate }),
       })
-      const data = await res.json() as { id?: number; error?: string }
+      const data = await res.json() as { id?: number; error?: string; duplicate?: { id: number; title: string; artist: string } }
+      if (res.status === 409 && data.duplicate) { setDup({ song: data.duplicate, title: saveTitle, slides: saveSlides }); return }
       if (!res.ok || data.error) throw new Error(data.error ?? 'Gagal menyimpan')
 
       onAdded?.(buildItem(`song_${data.id}`, data.id, saveTitle, saveSlides))
@@ -185,6 +194,30 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
     } catch (err) {
       setError(`Gagal simpan ke database: ${err instanceof Error ? err.message : 'Terjadi kesalahan'}`)
       setDbFailed(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /** Timpa: the existing library song gets these lyrics (its saved background / animation stay) */
+  const replaceExisting = async () => {
+    if (!dup) return
+    setSaving(true)
+    setError('')
+    const edited: EditableSong = { id: dup.song.id, title: dup.title.trim(), artist: artist.trim(), slides: dup.slides }
+    try {
+      const res = await fetch(`/api/songs/${dup.song.id}/`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: edited.title, artist: edited.artist, slides: edited.slides }),
+      })
+      const data = await res.json() as { error?: string }
+      if (!res.ok || data.error) throw new Error(data.error ?? 'Gagal menyimpan')
+      window.dispatchEvent(new CustomEvent<EditableSong>(SONG_EDITED, { detail: edited }))
+      onAdded?.(buildItem(`song_${dup.song.id}`, dup.song.id, dup.title, dup.slides))
+      onClose()
+    } catch (err) {
+      setError(`Gagal simpan ke database: ${err instanceof Error ? err.message : 'Terjadi kesalahan'}`)
     } finally {
       setSaving(false)
     }
@@ -227,7 +260,7 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
             </label>
             <input
               value={title}
-              onChange={e => setTitle(e.target.value)}
+              onChange={e => { setTitle(e.target.value); setDup(null) }}
               placeholder="Nama lagu..."
               autoFocus
               className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none"
@@ -394,6 +427,29 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
               className="px-3 py-1 rounded text-[11px]"
               style={{ background: '#1e2535', color: '#94a3b8', border: '1px solid #2a3347' }}
             >Simpan apa adanya</button>
+          </div>
+        )}
+
+        {/* Title already in the library */}
+        {dup && (
+          <div className="mx-5 mb-2 px-3 py-2 rounded-lg text-xs flex items-center gap-2 flex-shrink-0"
+            style={{ background: '#2a1800', color: '#fed7aa', border: '1px solid #78350f' }}>
+            <span className="flex-1">
+              ⚠ Lagu <b>&ldquo;{dup.song.title}&rdquo;</b>{dup.song.artist ? ` (${dup.song.artist})` : ''} sudah ada di Pustaka.
+            </span>
+            <button onClick={replaceExisting} disabled={saving}
+              title="Lirik lagu lama diganti dengan yang ini. Background / animasi tersimpan tetap."
+              className="px-3 py-1 rounded text-[11px] font-semibold"
+              style={{ background: '#7c2d12', color: '#fed7aa', border: '1px solid #c2410c' }}
+            >Timpa lagu lama</button>
+            <button onClick={() => { const d = dup; setDup(null); void saveNew(d.title, d.slides, true) }} disabled={saving}
+              className="px-3 py-1 rounded text-[11px]"
+              style={{ background: '#1e2535', color: '#cbd5e1', border: '1px solid #2a3347' }}
+            >Simpan sebagai lagu baru</button>
+            <button onClick={() => setDup(null)} disabled={saving}
+              className="px-3 py-1 rounded text-[11px]"
+              style={{ background: '#1e2535', color: '#94a3b8', border: '1px solid #2a3347' }}
+            >Batal</button>
           </div>
         )}
 

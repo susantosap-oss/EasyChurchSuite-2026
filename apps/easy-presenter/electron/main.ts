@@ -146,6 +146,8 @@ async function startBundledServer(): Promise<string> {
       PORT: String(port),
       HOSTNAME: '127.0.0.1',
       DB_PATH: dbPath,
+      // Free fonts shipped for PPTX → PDF (lent to PowerPoint during a conversion)
+      EC_BUNDLED_FONTS: join(resources, 'fonts'),
       NODE_OPTIONS: `--max-old-space-size=${native.performance.maxMemoryMB}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

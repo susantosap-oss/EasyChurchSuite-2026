@@ -1,7 +1,7 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import type { SlideBackground, TextStyle, VerticalPosition, MandarinLines, TextAnimation } from '../types'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from 'react'
+import type { SlideBackground, TextStyle, VerticalPosition, MandarinLines, TextAnimation, ImageFill } from '../types'
 import { AnimatedText, hasTextAnimation } from './AnimatedText'
 
 /** Fonts with 汉字 glyphs (Windows ships Microsoft YaHei) — used when the chosen font has none */
@@ -80,10 +80,32 @@ interface Props {
   image?: string
   /** Static preview: videos show one paused frame, CSS animations are frozen (grids / libraries) */
   thumbnail?: boolean
+  /** `image` that is not 16:9 (4:3 deck page): what fills the sides — default black bars over the background */
+  imageFill?: ImageFill
 }
 
-export function SlideCanvas({ text, background, textStyle, containerWidth = 284, scaled = false, animate = false, image, thumbnail = false }: Props) {
+/** Width / height of slide pictures already loaded — a page seen once is framed right away next time */
+const IMAGE_RATIO = new Map<string, number>()
+/** Blur radius of the side fill at 1920 px wide */
+const FILL_BLUR = 40
+
+export function SlideCanvas({ text, background, textStyle, containerWidth = 284, scaled = false, animate = false, image, thumbnail = false, imageFill = 'black' }: Props) {
   const scale  = containerWidth / DESIGN_WIDTH
+
+  // Framing of a non-16:9 page (4:3): the page stays whole in the middle, the sides get the fill
+  const [, setRatioTick] = useState(0)
+  const ratio  = image ? IMAGE_RATIO.get(image) : undefined
+  const framed = !!image && imageFill !== 'black' && ratio !== undefined && Math.abs(ratio - 16 / 9) > 0.04
+  const blurPx = Math.max(1, FILL_BLUR * (scaled ? 1 : scale))
+  const onImageLoad = (e: SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget
+    if (!image || !img.naturalHeight || IMAGE_RATIO.has(image)) return
+    IMAGE_RATIO.set(image, img.naturalWidth / img.naturalHeight)
+    setRatioTick(n => n + 1)
+  }
+  // 'bg': the background picture / video itself is blurred (solid / gradient need nothing)
+  const bgFill: CSSProperties = framed && imageFill === 'bg'
+    ? { filter: `blur(${blurPx * 0.6}px)`, transform: 'scale(1.1)' } : {}
   const scaledOffset = scaled ? textStyle.positionOffset : textStyle.positionOffset * scale
   const fSize  = scaled ? textStyle.fontSize : Math.max(8, textStyle.fontSize * scale)
   const baseSize = scaled ? textStyle.fontSize : fSize
@@ -191,17 +213,19 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
         <img
           src={background.imageUrl}
           alt=""
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0, ...bgFill }}
         />
       )}
 
       {/* Video background */}
-      {background.type === 'video' && background.videoUrl && thumbnail && <VideoThumb url={background.videoUrl} />}
+      {background.type === 'video' && background.videoUrl && thumbnail && (
+        <div style={{ ...FILL, ...bgFill }}><VideoThumb url={background.videoUrl} /></div>
+      )}
       {background.type === 'video' && background.videoUrl && !thumbnail && (
         <video
           src={videoSrc(background.videoUrl)}
           {...videoProps}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0, ...bgFill }}
         />
       )}
 
@@ -212,13 +236,13 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
           <img
             src={background.animatedCustomUrl}
             alt=""
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0, ...bgFill }}
           />
-        ) : thumbnail ? <VideoThumb url={background.animatedCustomUrl} /> : (
+        ) : thumbnail ? <div style={{ ...FILL, ...bgFill }}><VideoThumb url={background.animatedCustomUrl} /></div> : (
           <video
             src={videoSrc(background.animatedCustomUrl)}
             {...videoProps}
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0, ...bgFill }}
           />
         )
       )}
@@ -234,13 +258,31 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
         />
       )}
 
-      {/* Slide picture (presentation page) */}
+      {/* 4:3 page, "Blur slide": the page itself, enlarged and blurred, fills the whole 16:9 frame */}
+      {framed && imageFill === 'blur' && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={image}
+          alt=""
+          aria-hidden
+          style={{
+            position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 1,
+            filter: `blur(${blurPx}px) brightness(0.6)`, transform: 'scale(1.15)',
+          }}
+        />
+      )}
+
+      {/* Slide picture (presentation page) — whole, centred; framed pages get a soft shadow */}
       {image && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={image}
           alt=""
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', zIndex: 1 }}
+          onLoad={onImageLoad}
+          style={{
+            position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', zIndex: 1,
+            ...(framed ? { filter: `drop-shadow(0 0 ${blurPx * 0.5}px rgba(0,0,0,0.7))` } : {}),
+          }}
         />
       )}
 

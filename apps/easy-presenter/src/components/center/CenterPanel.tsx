@@ -1,8 +1,8 @@
 'use client'
 
 import React, { useState, useRef, useEffect } from 'react'
-import type { ServiceItem, TextStyle, TextAnimation, MediaControl, MediaStatus, SlideBackground } from '../types'
-import { pickedBackground, songIdOf } from '../types'
+import type { ServiceItem, TextStyle, TextAnimation, MediaControl, MediaStatus, SlideBackground, ImageFill } from '../types'
+import { pickedBackground, songIdOf, resolveImageFill, IMAGE_FILL_LABEL } from '../types'
 import { SlideGrid } from './SlideGrid'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import {
@@ -38,6 +38,22 @@ interface Props {
   onMediaControl: (patch: Partial<MediaControl>) => void
   /** Store a background as the Settings default for new songs / scripture */
   onSaveDefaultBackground: (kind: 'song' | 'scripture', bg: SlideBackground) => Promise<void>
+  /** Settings default for the sides of 4:3 presentation pages */
+  defaultImageFill: ImageFill
+}
+
+/** Width / height of a picture (null until loaded / when it fails) */
+function useImageRatio(url: string | undefined): number | null {
+  const [ratio, setRatio] = useState<{ url: string; r: number } | null>(null)
+  useEffect(() => {
+    if (!url) return
+    let alive = true
+    const img = new Image()
+    img.onload = () => { if (alive && img.naturalHeight) setRatio({ url, r: img.naturalWidth / img.naturalHeight }) }
+    img.src = url
+    return () => { alive = false }
+  }, [url])
+  return ratio && ratio.url === url ? ratio.r : null
 }
 
 const TYPE_BADGE: Record<string, { label: string; color: string }> = {
@@ -50,12 +66,17 @@ const TYPE_BADGE: Record<string, { label: string; color: string }> = {
 export function CenterPanel({
   item, activeSlideId, liveSlideId, isLive,
   onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, onEditSlide, onEditSong, onUpdateSlide, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
-  mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground,
+  mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground, defaultImageFill,
 }: Props) {
   const badge        = TYPE_BADGE[item.type] ?? TYPE_BADGE.announcement!
   const hasOverrides = item.slides.some(s => s.backgroundOverride || s.textStyleOverride)
   // Presentation decks (PDF pages) behave like normal slides, not a media player
   const isDeck       = item.type === 'media' && item.mediaType === 'slides'
+  // Deck pages that are not 16:9 (4:3): sides filled by blur / blurred background / black
+  const pageRatio    = useImageRatio(isDeck ? item.slides[0]?.image : undefined)
+  const isNarrowDeck = isDeck && pageRatio !== null && Math.abs(pageRatio - 16 / 9) > 0.04
+  const deckFill     = resolveImageFill(item, defaultImageFill)
+  const deckGridBg   = isDeck && deckFill === 'bg' ? pickedBackground(item) ?? item.background : item.background
   const isMedia      = item.type === 'media' && !isDeck
   const isSong       = item.type === 'song'
 
@@ -488,7 +509,8 @@ export function CenterPanel({
               slides={item.slides}
               activeSlideId={activeSlideId}
               liveSlideId={liveSlideId}
-              background={item.background}
+              background={deckGridBg}
+              imageFill={isDeck ? deckFill : undefined}
               textStyle={item.textStyle}
               onSelect={onSelectSlide}
               onGoLive={onGoLiveSlide}
@@ -502,6 +524,32 @@ export function CenterPanel({
 
           {/* ── PRESENTATION DECK: background shown while the deck is cleared (Ctrl+C) ── */}
           {isDeck && (<>
+            {isNarrowDeck && (
+              <div className="flex items-center gap-2 px-3 py-1.5 flex-shrink-0 flex-wrap"
+                style={{ background: '#161b27', borderTop: '1px solid #2a3347' }}>
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded" style={{ background: '#3b2f0b', color: '#fcd34d' }}>
+                  {Math.abs(pageRatio! - 4 / 3) < 0.04 ? '4:3' : 'Bukan 16:9'}
+                </span>
+                <span className="text-[10px]" style={{ color: '#94a3b8' }}>Isi samping slide:</span>
+                {(['blur', 'bg', 'black'] as const).map(f => {
+                  const on = (item.imageFill ?? defaultImageFill) === f
+                  return (
+                    <button key={f} onClick={() => onUpdateItem({ imageFill: f })}
+                      title={f === 'bg' ? 'Background yang dipilih di Background Playlist, di-blur (belum ada pilihan → Blur slide)' :
+                        f === 'blur' ? 'Slide itu sendiri diperbesar dan di-blur di belakangnya' : 'Bar hitam di kiri-kanan'}
+                      className="text-[10px] px-2 py-0.5 rounded font-semibold"
+                      style={{ background: on ? '#1d4ed8' : '#1e2535', color: on ? '#fff' : '#94a3b8', border: '1px solid #2a3347' }}
+                    >{IMAGE_FILL_LABEL[f]}</button>
+                  )
+                })}
+                {item.imageFill === 'bg' && !pickedBackground(item) && (
+                  <span className="text-[9px]" style={{ color: '#fbbf24' }}>Pilih background di playlist di bawah (klik 1×) — sementara pakai Blur slide</span>
+                )}
+                {item.imageFill === undefined && (
+                  <span className="text-[9px]" style={{ color: '#475569' }}>default dari Pengaturan</span>
+                )}
+              </div>
+            )}
             <BackgroundPlaylistPanel
               playlist={item.bgPlaylist ?? []}
               activeBgId={item.activeBgId}

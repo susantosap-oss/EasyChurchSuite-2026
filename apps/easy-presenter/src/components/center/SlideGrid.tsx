@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { SlideCanvas } from '../shared/SlideCanvas'
-import type { Slide, SlideBackground, TextStyle, TextAnimation } from '../types'
+import type { Slide, SlideBackground, TextStyle, TextAnimation, ImageFill } from '../types'
 import { animGroupKey } from '../types'
 import { groupColor } from '../left/AddSongModal'
 import { ContextMenu, menuPosFrom, type MenuPos, type MenuItem } from '../shared/ContextMenu'
@@ -28,11 +28,13 @@ interface Props {
   /** Right-click menu: edit this slide (same as the Edit button) / the whole song's text */
   onEditSlide?: (id: string) => void
   onEditAll?: () => void
+  /** Presentation decks: sides of 4:3 pages */
+  imageFill?: ImageFill
 }
 
 export function SlideGrid({
   slides, activeSlideId, liveSlideId, background, textStyle,
-  onSelect, onGoLive, onUpdateSlide, isItemLive = false, groupAnimations, onEditSlide, onEditAll,
+  onSelect, onGoLive, onUpdateSlide, isItemLive = false, groupAnimations, onEditSlide, onEditAll, imageFill,
 }: Props) {
   const [jedaEditId, setJedaEditId] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ slide: Slide; pos: MenuPos } | null>(null)
@@ -97,7 +99,7 @@ export function SlideGrid({
                 {/* 16:9 preview */}
                 <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%' }}>
                   <div className="absolute inset-0">
-                    <SlideCanvas text={slide.text} background={bg} textStyle={ts} containerWidth={cardW} image={slide.image} thumbnail />
+                    <SlideCanvas text={slide.text} background={bg} textStyle={ts} containerWidth={cardW} image={slide.image} imageFill={imageFill} thumbnail />
                   </div>
 
                   {(slide.backgroundOverride || slide.textStyleOverride) && (

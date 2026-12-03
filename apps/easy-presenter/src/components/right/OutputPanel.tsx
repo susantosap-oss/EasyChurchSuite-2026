@@ -1,7 +1,7 @@
 'use client'
 
 import { SlideCanvas } from '../shared/SlideCanvas'
-import type { Slide, SlideBackground, TextStyle, MediaControl, MediaStatus } from '../types'
+import type { Slide, SlideBackground, TextStyle, MediaControl, MediaStatus, ImageFill } from '../types'
 import { OutputVideo } from './OutputVideo'
 import { RunningTextOverlay } from '../shared/RunningTextOverlay'
 import { runningTextOn, type RunningText } from '@/lib/outputBus'
@@ -14,6 +14,7 @@ interface Props {
   isBlank: boolean
   isLive: boolean
   background: SlideBackground
+  imageFill: ImageFill
   textStyle: TextStyle
   liveMediaUrl?: string
   liveMediaType?: 'image' | 'video' | 'pdf'
@@ -33,7 +34,7 @@ interface Props {
 }
 
 export function OutputPanel({
-  liveSlide, isBlank, isLive, background, textStyle,
+  liveSlide, isBlank, isLive, background, imageFill, textStyle,
   liveMediaUrl, liveMediaType, runningText, chromaKey, keyLive, subtitle, subtitleSize, mediaControl, onMediaStatus,
   onNext, onPrev, onBlank, onGoLive,
 }: Props) {
@@ -83,6 +84,7 @@ export function OutputPanel({
                 containerWidth={260}
                 animate
                 image={liveSlide.image}
+                imageFill={imageFill}
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center" style={{ background: idleColor }}>

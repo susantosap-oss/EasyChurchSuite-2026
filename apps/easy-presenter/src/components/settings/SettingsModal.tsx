@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import { FontPickerModal } from '../shared/FontPickerModal'
+import { PresentationFonts } from './PresentationFonts'
 import type { BgLibrary } from '../center/BackgroundPanels'
 import type { SlideBackground } from '../types'
 import type { SceneRef } from '../left/SaveSceneModal'
@@ -11,7 +12,7 @@ import {
   MATRIX_TEMPLATES, matrixCommands, describeRoutes,
   type AppSettings, type MatrixSettings, type MatrixRoute, type DisplaySettings, type DisplayTextSettings, type TextPosition,
 } from './appSettings'
-import { DEFAULT_TEXT_STYLE } from '../types'
+import { DEFAULT_TEXT_STYLE, IMAGE_FILL_LABEL } from '../types'
 import { sendMatrixCommands } from '@/lib/matrix'
 
 type Tab = 'teks' | 'background' | 'animasi' | 'scene' | 'output' | 'wall' | 'performa'
@@ -157,7 +158,30 @@ export function SettingsModal({ settings, bgLibrary, currentScene, onSave, onCre
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {tab === 'teks' && <TextTab draft={draft} patchText={patchText}
               setShowReference={v => setDraft(d => ({ ...d, scripture: { ...d.scripture, showReference: v } }))} />}
+            {tab === 'teks' && <PresentationFonts />}
             {tab === 'background' && <BackgroundTab draft={draft} lib={bgLibrary} patchDisplay={patchDisplay} />}
+            {tab === 'background' && (
+              <Section title="Presentasi 4:3 di Layar 16:9"
+                note="Slide PPT/PDF yang bukan 16:9 tetap utuh di tengah. Pilih isi bagian kiri-kanannya. Bisa diganti per file di tampilan presentasi.">
+                <div className="flex gap-2 flex-wrap">
+                  {(['blur', 'bg', 'black'] as const).map(f => {
+                    const on = draft.presentation.imageFill === f
+                    return (
+                      <button key={f} onClick={() => setDraft(d => ({ ...d, presentation: { ...d.presentation, imageFill: f } }))}
+                        className="px-3 py-2 rounded-lg text-left"
+                        style={{ background: on ? '#1e3a5f' : '#0f1117', border: `1px solid ${on ? '#3b82f6' : C.border}`, width: 200 }}>
+                        <div className="text-[12px] font-semibold" style={{ color: '#f1f5f9' }}>{IMAGE_FILL_LABEL[f]}{f === 'blur' ? ' ⭐' : ''}</div>
+                        <div className="text-[10px]" style={{ color: C.muted }}>
+                          {f === 'blur' ? 'Slide itu sendiri diperbesar & di-blur di belakangnya (gaya CapCut)'
+                            : f === 'bg' ? 'Background yang dipilih di Background Playlist, di-blur'
+                            : 'Bar hitam di kiri-kanan'}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </Section>
+            )}
             {tab === 'animasi' && <AnimationTab draft={draft} setDraft={setDraft} />}
             {tab === 'scene' && <SceneTab currentScene={currentScene} onCreateScene={onCreateScene} onDone={onClose} />}
             {tab === 'output' && <OutputTab draft={draft} setDraft={setDraft} />}
@@ -207,7 +231,7 @@ function TextTab({ draft, patchText, setShowReference }: {
                 <button onClick={() => setFontFor(n)} className="w-full px-2.5 py-1.5 rounded-lg text-left text-sm flex justify-between"
                   style={{ background: '#1e2535', border: `1px solid ${C.border}`, color: '#e2e8f0', fontFamily: t.fontFamily }}>
                   <span className="truncate">{t.fontFamily.replace(/,.*$/, '').replace(/['"]/g, '')}</span>
-                  <span className="text-[10px]" style={{ color: C.dim, fontFamily: 'Inter' }}>▼ Pilih</span>
+                  <span className="text-[10px]" style={{ color: C.dim }}>▼ Pilih</span>
                 </button>
               </div>
               <div>

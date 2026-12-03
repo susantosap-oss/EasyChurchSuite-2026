@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { OutputPanel } from './OutputPanel'
 import { StudioPanel } from './StudioPanel'
 import { FormatPanel } from './FormatPanel'
-import type { Slide, ServiceItem, SlideBackground, TextStyle, MediaControl, MediaStatus } from '../types'
+import type { Slide, ServiceItem, SlideBackground, TextStyle, MediaControl, MediaStatus, ImageFill } from '../types'
 import type { RunningText } from '@/lib/outputBus'
 import type { BgLibrary } from '../center/BackgroundPanels'
 
@@ -29,6 +29,7 @@ interface Props {
   subtitle: boolean
   subtitleSize: number
   liveBackground: SlideBackground
+  liveImageFill: ImageFill
   liveTextStyle: TextStyle
   liveMediaUrl?: string
   liveMediaType?: 'image' | 'video' | 'pdf'
@@ -42,7 +43,7 @@ interface Props {
 export function RightPanel(props: Props) {
   const [tab, setTab] = useState<BottomTab>('format')
   const {
-    activeItem, liveBackground, liveTextStyle, liveSlide,
+    activeItem, liveBackground, liveImageFill, liveTextStyle, liveSlide,
     liveMediaUrl, liveMediaType,
     onUpdateBackground, onUpdateTextStyle, bgLibrary, isEmpty, runningText, onRunningText, chromaKey, keyLive, subtitle, subtitleSize,
     ...panelProps
@@ -82,6 +83,7 @@ export function RightPanel(props: Props) {
             {...panelProps}
             liveSlide={liveSlide}
             background={liveBackground}
+            imageFill={liveImageFill}
             textStyle={liveTextStyle}
             liveMediaUrl={liveMediaUrl}
             liveMediaType={liveMediaType}

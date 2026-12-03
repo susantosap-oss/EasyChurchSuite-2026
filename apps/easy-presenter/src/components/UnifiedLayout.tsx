@@ -18,8 +18,8 @@ import { applyAppDefaults, defaultTextStyle, chromaColor, chromaApplies } from '
 import { SettingsModal } from './settings/SettingsModal'
 import { switchWall } from '@/lib/matrix'
 import { openOutputChannel, type OutputMessage, type OutputState, type RunningText } from '@/lib/outputBus'
-import type { ServiceItem, SlideBackground, TextStyle, Slide } from './types'
-import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, resolveTextStyle, pickedBackground, withUniqueSlideIds, songIdOf } from './types'
+import type { ServiceItem, SlideBackground, TextStyle, Slide, ImageFill } from './types'
+import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, resolveTextStyle, pickedBackground, withUniqueSlideIds, songIdOf, resolveImageFill } from './types'
 import { AddSongModal, SONG_EDITED, type EditableSong } from './left/AddSongModal'
 import type { SceneRef } from './left/SaveSceneModal'
 import type { TextAnimation, MediaControl, MediaStatus } from './types'
@@ -134,11 +134,15 @@ export function UnifiedLayout() {
     // Operator-picked background from the playlist wins (songs, announcements, scripture)
     const bgItem = liveItem ?? activeItem
     const picked = pickedBackground(bgItem)
-    // Presentation decks: pages stay on black; the playlist background shows while the deck is cleared
+    // Presentation decks: pages stay on black; the playlist background shows while the deck is cleared,
+    // and behind 4:3 pages in "Blur background" mode
     if (picked && (bgItem.type !== 'media' || (isClearText && bgItem.mediaType === 'slides'))) return picked
+    if (picked && bgItem.mediaType === 'slides' && resolveImageFill(bgItem, appSettings.presentation.imageFill) === 'bg') return picked
     const ls = liveSlide ?? activeSlide
     return ls?.backgroundOverride ?? liveItem?.background ?? activeItem.background
   })()
+
+  const liveImageFill: ImageFill = resolveImageFill(liveItem ?? activeItem, appSettings.presentation.imageFill)
 
   const liveTextStyle: TextStyle = (() => {
     if (quickSlide) return quickItem ? resolveTextStyle(quickItem, quickItem.slides[0]) : defaultTextStyle(appSettings)
@@ -172,6 +176,7 @@ export function UnifiedLayout() {
   const outputState: OutputState = {
     blank: isBlank || !isLive,
     slide: effectiveLiveSlide ? { text: effectiveLiveSlide.text, image: effectiveLiveSlide.image } : null,
+    imageFill: liveImageFill,
     itemType: quickSlide ? 'scripture' : (liveItem ?? activeItem).type,
     background: liveBackground,
     textStyle: liveTextStyle,
@@ -544,6 +549,20 @@ ${name}` }],
     }
   }
 
+  /** Move item `id` so it lands at index `to` (Urutan Ibadah drag-drop / ▲▼). Live & selection stay put. */
+  const handleMoveItem = (id: string, to: number) => {
+    setItems(prev => {
+      const from = prev.findIndex(i => i.id === id)
+      if (from < 0) return prev
+      const target = Math.max(0, Math.min(prev.length - 1, to))
+      if (target === from) return prev
+      const next = [...prev]
+      const [moved] = next.splice(from, 1)
+      next.splice(target, 0, moved!)
+      return next
+    })
+  }
+
   const handleLoadScene = (loadedItems: ServiceItem[], scene: SceneRef) => {
     if (!loadedItems.length) return
     setCurrentScene(scene)
@@ -631,6 +650,11 @@ ${name}` }],
       case 'selectItem': {
         const item = items.find(i => i.id === cmd.id)
         if (item) { setActiveItemId(item.id); setActiveSlideId(item.slides[0]?.id ?? '') }
+        break
+      }
+      case 'moveItem': {
+        const idx = items.findIndex(i => i.id === cmd.id)
+        if (idx >= 0 && (cmd.delta === 1 || cmd.delta === -1)) handleMoveItem(cmd.id, idx + cmd.delta)
         break
       }
       case 'deck': {
@@ -737,6 +761,7 @@ ${name}` }],
             if (item) setActiveSlideId(item.slides[0]!.id)
           }}
           onDeleteItem={handleDeleteItem}
+          onMoveItem={handleMoveItem}
           onEditSong={setSongEditItemId}
           onAddScripture={handleAddScripture}
           onAddSong={handleAddSong}
@@ -777,6 +802,7 @@ ${name}` }],
           mediaStatus={mediaStatus}
           onMediaControl={updateMediaControl}
           onSaveDefaultBackground={saveDefaultBackground}
+          defaultImageFill={appSettings.presentation.imageFill}
         />
         )}
 
@@ -797,6 +823,7 @@ ${name}` }],
           onGoLive={handleGoLive}
           activeItem={activeItem}
           liveBackground={liveBackground}
+          liveImageFill={liveImageFill}
           liveTextStyle={liveTextStyle}
           liveMediaUrl={liveMediaUrl}
           liveMediaType={liveMediaType}

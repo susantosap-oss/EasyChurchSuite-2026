@@ -23,6 +23,8 @@ export interface ConvertJob {
   reasons: string[]
   encoder?: string
   error?: string
+  /** PPTX → PDF: fonts lent / replaced / missing (see pptFonts.server.ts) */
+  fonts?: import('./pptFonts.server').FontReport
 }
 
 // Module state lives on globalThis so every route bundle shares it (and it survives dev hot reloads)

@@ -167,7 +167,7 @@ export function playlistStep(list: BgEntry[], currentId: string | undefined, dir
 // ── Thumbnail ──
 
 const THUMB_TS = {
-  fontFamily: 'Inter, sans-serif', fontSize: 72, fontWeight: 'normal' as const,
+  fontFamily: 'Tahoma, sans-serif', fontSize: 72, fontWeight: 'normal' as const,
   textAlign: 'center' as const, verticalPosition: 'center' as const, positionOffset: 0,
   color: '#fff', shadow: false, outline: false, outlineColor: '#000', lineHeight: 1.4,
 }

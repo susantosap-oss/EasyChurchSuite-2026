@@ -92,6 +92,7 @@ export default function OutputPage() {
             <SlideCanvas
               text={state.slide.text}
               image={state.slide.image}
+              imageFill={state.imageFill ?? 'black'}
               background={background}
               textStyle={textStyle}
               containerWidth={boxW}

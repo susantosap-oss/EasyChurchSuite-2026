@@ -9,7 +9,7 @@ import type { SlideBackground } from '../types'
 import type { SceneRef } from '../left/SaveSceneModal'
 import {
   ANIMATION_PRESETS, presetNameOf, textSettingsToStyle, defaultTextStyle,
-  MATRIX_TEMPLATES, matrixCommands, describeRoutes,
+  MATRIX_TEMPLATES, matrixCommands, describeRoutes, SOLID_PRESETS, hexToRgb, rgbToHex,
   type AppSettings, type MatrixSettings, type MatrixRoute, type DisplaySettings, type DisplayTextSettings, type TextPosition,
 } from './appSettings'
 import { DEFAULT_TEXT_STYLE, IMAGE_FILL_LABEL } from '../types'
@@ -223,7 +223,8 @@ function TextTab({ draft, patchText, setShowReference }: {
       <div className="grid grid-cols-2 gap-3">
         {([1, 2] as const).map(n => {
           const t = draft[`display${n}`].text
-          const style = { ...DEFAULT_TEXT_STYLE, ...textSettingsToStyle(t) }
+          const style   = { ...DEFAULT_TEXT_STYLE, ...textSettingsToStyle(t) }
+          const styleSc = { ...DEFAULT_TEXT_STYLE, ...textSettingsToStyle(t, 'scripture') }
           return (
             <Section key={n} title={`Display ${n}`} note={n === 1 ? 'Default untuk lagu & ayat baru' : 'Dipakai Output Display 2 (mode Custom)'}>
               <div>
@@ -250,16 +251,37 @@ function TextTab({ draft, patchText, setShowReference }: {
                 </div>
               </div>
               <div>
-                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Ukuran: <b style={{ color: '#fff' }}>{t.fontSize}px</b> (layar 1920)</p>
+                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Ukuran Lagu: <b style={{ color: '#fff' }}>{t.fontSize}px</b> (layar 1920)</p>
                 <input type="range" min={24} max={200} step={2} value={t.fontSize}
                   onChange={e => patchText(n, { fontSize: Number(e.target.value) })} className="w-full" />
               </div>
               <div>
-                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Posisi teks</p>
+                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Posisi teks Lagu</p>
                 <Seg value={t.position} options={positions} onChange={v => patchText(n, { position: v })} />
               </div>
-              <Preview text={'Besar kuasa-Mu ya Tuhan\nTiada yang seperti Engkau'}
-                background={draft[`display${n}`].songBackground} style={style} />
+              <div>
+                <p className="text-[10px] mb-1" style={{ color: C.muted }}>
+                  Posisi teks Alkitab <span style={{ color: C.dim }}>(ayat panjang otomatis mengecil agar muat layar)</span>
+                </p>
+                <Seg value={t.scripturePosition} options={positions} onChange={v => patchText(n, { scripturePosition: v })} />
+              </div>
+              <div>
+                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Ukuran Alkitab: <b style={{ color: '#fff' }}>{t.scriptureFontSize}px</b> (layar 1920)</p>
+                <input type="range" min={24} max={200} step={2} value={t.scriptureFontSize}
+                  onChange={e => patchText(n, { scriptureFontSize: Number(e.target.value) })} className="w-full" />
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <p className="text-[10px] mb-0.5" style={{ color: C.dim }}>Lagu</p>
+                  <Preview text={'Besar kuasa-Mu ya Tuhan\nTiada yang seperti Engkau'}
+                    background={draft[`display${n}`].songBackground} style={style} />
+                </div>
+                <div>
+                  <p className="text-[10px] mb-0.5" style={{ color: C.dim }}>Alkitab</p>
+                  <Preview text={'Yoh 3:16\n“Karena begitu besar kasih Allah akan dunia ini…”'}
+                    background={draft[`display${n}`].scriptureBackground} style={styleSc} />
+                </div>
+              </div>
             </Section>
           )
         })}
@@ -277,6 +299,55 @@ function TextTab({ draft, patchText, setShowReference }: {
 
 // ── 2. Background ──
 
+/** Solid colour by numbers: R G B 0–255, plus chroma presets */
+function SolidRgb({ bg, onChange }: { bg: SlideBackground; onChange: (bg: SlideBackground) => void }) {
+  const solid = bg.type === 'solid'
+  const rgb = hexToRgb(solid ? bg.color : undefined)
+  const [draft, setDraft] = useState<string[]>(rgb.map(String))
+  // Follow outside changes (preset, library pick)
+  const color = solid ? bg.color : undefined
+  useEffect(() => { setDraft(hexToRgb(color).map(String)) }, [color])
+  const set = (i: number, v: string) => {
+    const next = [...draft]; next[i] = v.replace(/[^0-9]/g, '').slice(0, 3)
+    setDraft(next)
+    const n = next.map(x => Math.min(255, Number(x) || 0)) as [number, number, number]
+    onChange({ type: 'solid', color: rgbToHex(...n) })
+  }
+  return (
+    <div className="space-y-1.5 p-2 rounded-lg" style={{ background: C.panel }}>
+      <p className="text-[10px]" style={{ color: C.muted }}>
+        Warna solid (RGB 0–255){!solid && <span style={{ color: C.dim }}> — sekarang bukan solid; isi angka untuk memakai warna solid</span>}
+      </p>
+      <div className="flex items-center gap-1.5">
+        {(['R', 'G', 'B'] as const).map((l, i) => (
+          <label key={l} className="flex items-center gap-1 text-[11px]" style={{ color: C.muted }}>
+            {l}
+            <input value={solid ? draft[i] : ''} placeholder="0" inputMode="numeric"
+              onChange={e => set(i, e.target.value)}
+              className="w-12 px-1.5 py-1 rounded text-[12px] text-center focus:outline-none" style={INPUT_STYLE} />
+          </label>
+        ))}
+        <span className="w-6 h-6 rounded flex-shrink-0" title={solid ? bg.color : ''}
+          style={{ background: solid ? bg.color : 'transparent', border: `1px solid ${C.border}` }} />
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {SOLID_PRESETS.map(p => {
+          const on = solid && bg.color?.toUpperCase() === p.color
+          const [r, g, b] = hexToRgb(p.color)
+          return (
+            <button key={p.color} onClick={() => onChange({ type: 'solid', color: p.color })}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px]"
+              style={{ background: on ? '#1d4ed8' : '#1e2535', color: '#fff', border: `1px solid ${on ? '#2563eb' : C.border}` }}>
+              <span className="w-3 h-3 rounded-sm" style={{ background: p.color, border: '1px solid #475569' }} />
+              {p.label} ({r} {g} {b})
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function BackgroundTab({ draft, lib, patchDisplay }: {
   draft: AppSettings; lib: BgLibrary; patchDisplay: (n: 1 | 2, p: Partial<DisplaySettings>) => void
 }) {
@@ -284,8 +355,8 @@ function BackgroundTab({ draft, lib, patchDisplay }: {
   return (
     <div className="grid grid-cols-2 gap-3">
       {([1, 2] as const).map(n => (
-        <Section key={n} title={`Display ${n}`} note={n === 1 ? 'Background awal lagu / ayat baru' : 'Background Output Display 2 (mode Custom)'}>
-          {([['songBackground', 'Lagu'], ['scriptureBackground', 'Alkitab']] as const).map(([key, label]) => {
+        <Section key={n} title={`Display ${n}`} note={n === 1 ? 'Background lagu / ayat. Nyalakan "Selalu pakai" agar dipakai terus (mis. PC livestream ke ATEM).' : 'Background Output Display 2 (mode Custom). Nyalakan "Selalu pakai" agar dipakai terus.'}>
+          {([['songBackground', 'Lagu', 'alwaysSongBackground'], ['scriptureBackground', 'Alkitab', 'alwaysScriptureBackground']] as const).map(([key, label, always]) => {
             const id = `${n}-${key}`
             const current = draft[`display${n}`][key]
             return (
@@ -298,6 +369,18 @@ function BackgroundTab({ draft, lib, patchDisplay }: {
                       {picking === id ? 'Tutup pilihan' : 'Ganti background…'}
                     </button>
                   </div>
+                </div>
+                <SolidRgb bg={current} onChange={bg => patchDisplay(n, { [key]: bg })} />
+                <div className="space-y-0.5">
+                  <Toggle on={draft[`display${n}`][always]} onChange={v => patchDisplay(n, { [always]: v })}
+                    label={`Selalu pakai untuk semua ${label === 'Lagu' ? 'lagu' : 'ayat'} saat Live`} />
+                  <p className="text-[10px] pl-10" style={{ color: C.dim }}>
+                    {draft[`display${n}`][always]
+                      ? `Background lagu tersimpan & Background Playlist diabaikan — tetap dipakai sampai Setting diubah.`
+                      : n === 1
+                        ? `Off: hanya untuk ${label === 'Lagu' ? 'lagu' : 'ayat'} baru tanpa setting tersimpan.`
+                        : `Off: Display 2 memakai background yang sama dengan Display 1.`}
+                  </p>
                 </div>
                 {picking === id && (
                   <div className="flex flex-wrap gap-1.5 p-2 rounded-lg max-h-48 overflow-y-auto" style={{ background: C.panel }}>

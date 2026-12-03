@@ -129,6 +129,14 @@ export function UnifiedLayout() {
   const quickItem = items.find(i => i.id === '__quick__')
 
   const liveBackground: SlideBackground = (() => {
+    // Settings → Background "always use": songs / verses ignore their own and playlist backgrounds
+    const d1 = appSettings.display1
+    if (quickSlide && d1.alwaysScriptureBackground) return d1.scriptureBackground
+    if (!quickSlide) {
+      const t = (liveItem ?? activeItem).type
+      if (t === 'song' && d1.alwaysSongBackground) return d1.songBackground
+      if (t === 'scripture' && d1.alwaysScriptureBackground) return d1.scriptureBackground
+    }
     // Quick-launched verse: use the reusable Quick item's background (Format panel / playlist)
     if (quickSlide) return (quickItem && (pickedBackground(quickItem) ?? quickItem.background)) ?? appSettings.display1.scriptureBackground
     // Operator-picked background from the playlist wins (songs, announcements, scripture)
@@ -145,7 +153,7 @@ export function UnifiedLayout() {
   const liveImageFill: ImageFill = resolveImageFill(liveItem ?? activeItem, appSettings.presentation.imageFill)
 
   const liveTextStyle: TextStyle = (() => {
-    if (quickSlide) return quickItem ? resolveTextStyle(quickItem, quickItem.slides[0]) : defaultTextStyle(appSettings)
+    if (quickSlide) return quickItem ? resolveTextStyle(quickItem, quickItem.slides[0]) : defaultTextStyle(appSettings, 'scripture')
     return resolveTextStyle(liveItem ?? activeItem, liveSlide ?? activeSlide)
   })()
 
@@ -422,7 +430,7 @@ ${name}` }],
         text: s.text,
       })),
       background: { ...appSettings.display1.scriptureBackground },
-      textStyle: defaultTextStyle(appSettings),
+      textStyle: defaultTextStyle(appSettings, 'scripture'),
     }
     setItems(prev => [...prev, newItem])
     setActiveItemId(newId)
@@ -508,7 +516,7 @@ ${name}` }],
         subtitle: 'Quick',
         slides: [qSlide],
         background: old?.background ?? { ...appSettings.display1.scriptureBackground },
-        textStyle:  old?.textStyle  ?? defaultTextStyle(appSettings),
+        textStyle:  old?.textStyle  ?? defaultTextStyle(appSettings, 'scripture'),
         bgPlaylist: old?.bgPlaylist,
         activeBgId: old?.activeBgId,
       }

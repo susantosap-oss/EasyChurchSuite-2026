@@ -10,13 +10,47 @@ export interface DisplayTextSettings {
   italic: boolean
   shadow: boolean
   fontSize: number          // px @ 1920-wide design
+  /** Songs (and other text items) */
   position: TextPosition
+  /** Bible verses — long verses shrink to fit the screen */
+  scripturePosition: TextPosition
+  /** Bible verses font size, px @ 1920-wide design */
+  scriptureFontSize: number
 }
+
+/** Which position setting a live item follows */
+export type TextKind = 'song' | 'scripture'
 
 export interface DisplaySettings {
   text: DisplayTextSettings
   songBackground: SlideBackground
   scriptureBackground: SlideBackground
+  /**
+   * Always use the background above for every live song / verse on this display, ignoring the
+   * song's own saved background and Background Playlist (e.g. a livestream PC keyed by an ATEM)
+   */
+  alwaysSongBackground: boolean
+  alwaysScriptureBackground: boolean
+}
+
+/** Solid presets offered in Settings → Background (chroma key colours first) */
+export const SOLID_PRESETS: { label: string; color: string }[] = [
+  { label: 'Biru Chroma', color: '#0000FF' },
+  { label: 'Hijau Chroma', color: '#00FF00' },
+  { label: 'Hitam', color: '#000000' },
+]
+
+/** '#0000ff' → [0, 0, 255]; anything unreadable → black */
+export function hexToRgb(hex: string | undefined): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? '').trim())
+  if (!m) return [0, 0, 0]
+  const n = parseInt(m[1]!, 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+export function rgbToHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v || 0))).toString(16).padStart(2, '0')
+  return `#${c(r)}${c(g)}${c(b)}`.toUpperCase()
 }
 
 /**
@@ -164,14 +198,20 @@ const DEFAULT_TEXT: DisplayTextSettings = {
   shadow: true,
   fontSize: DEFAULT_TEXT_STYLE.fontSize,
   position: 'center',
+  scripturePosition: 'center',
+  scriptureFontSize: DEFAULT_TEXT_STYLE.fontSize,
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  display1: { text: { ...DEFAULT_TEXT }, songBackground: DEFAULT_SONG_BG, scriptureBackground: DEFAULT_SCRIPTURE_BG },
+  display1: {
+    text: { ...DEFAULT_TEXT }, songBackground: DEFAULT_SONG_BG, scriptureBackground: DEFAULT_SCRIPTURE_BG,
+    alwaysSongBackground: false, alwaysScriptureBackground: false,
+  },
   display2: {
     text: { ...DEFAULT_TEXT, fontSize: 56, position: 'bottom' },
     songBackground: { type: 'solid', color: '#000000' },
     scriptureBackground: { type: 'solid', color: '#000000' },
+    alwaysSongBackground: true, alwaysScriptureBackground: true,
   },
   animations: { verse: null, chorus: null, bridge: null },
   scripture: { showReference: true },
@@ -206,6 +246,8 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
   const r = raw ?? {}
   const disp = (x: Partial<DisplaySettings> | undefined, def: DisplaySettings): DisplaySettings => {
     const text = { ...def.text, ...x?.text }
+    // Saved before verses had their own size: start from the song size
+    if (x?.text && x.text.scriptureFontSize === undefined && x.text.fontSize !== undefined) text.scriptureFontSize = x.text.fontSize
     // Inter was the default slide font before Tahoma — settings that still hold it follow the new default
     if (text.fontFamily === OLD_DEFAULT_FONT) text.fontFamily = def.text.fontFamily
     return { ...def, ...x, text }
@@ -229,20 +271,20 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
 const POSITION_MAP: Record<TextPosition, VerticalPosition> = { top: 'top', center: 'center', bottom: 'bottom' }
 
 /** Display text settings → the fields of TextStyle they control */
-export function textSettingsToStyle(t: DisplayTextSettings): Partial<TextStyle> {
+export function textSettingsToStyle(t: DisplayTextSettings, kind: TextKind = 'song'): Partial<TextStyle> {
   return {
     fontFamily: t.fontFamily,
     fontWeight: t.bold ? 'bold' : 'normal',
     fontStyle: t.italic ? 'italic' : 'normal',
     shadow: t.shadow,
-    fontSize: t.fontSize,
-    verticalPosition: POSITION_MAP[t.position],
+    fontSize: kind === 'scripture' ? t.scriptureFontSize : t.fontSize,
+    verticalPosition: POSITION_MAP[kind === 'scripture' ? t.scripturePosition : t.position],
   }
 }
 
 /** Text style for a new item, from Display 1 defaults */
-export function defaultTextStyle(s: AppSettings): TextStyle {
-  return { ...DEFAULT_TEXT_STYLE, ...textSettingsToStyle(s.display1.text) }
+export function defaultTextStyle(s: AppSettings, kind: TextKind = 'song'): TextStyle {
+  return { ...DEFAULT_TEXT_STYLE, ...textSettingsToStyle(s.display1.text, kind) }
 }
 
 /** Group animations for a new song, from the Verse / Chorus / Bridge defaults */
@@ -266,7 +308,7 @@ export function applyAppDefaults(item: ServiceItem, s: AppSettings): ServiceItem
     }
   }
   if (item.type === 'scripture') {
-    return { ...item, background: { ...s.display1.scriptureBackground }, textStyle: defaultTextStyle(s) }
+    return { ...item, background: { ...s.display1.scriptureBackground }, textStyle: defaultTextStyle(s, 'scripture') }
   }
   return item
 }

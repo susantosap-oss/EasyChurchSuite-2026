@@ -61,9 +61,11 @@ export default function OutputPage() {
   let background: SlideBackground | null = state?.background ?? null
   let textStyle: TextStyle | null = state?.textStyle ?? null
   if (state && display === 2 && state.display2Mode === 'custom') {
-    textStyle = { ...state.textStyle, ...textSettingsToStyle(state.display2.text), animation: undefined }
-    if (state.itemType === 'song') background = state.display2.songBackground
-    else if (state.itemType === 'scripture') background = state.display2.scriptureBackground
+    textStyle = { ...state.textStyle, ...textSettingsToStyle(state.display2.text, state.itemType === 'scripture' ? 'scripture' : 'song'), animation: undefined }
+    // "Selalu pakai" off → follow Display 1's background (song's own / playlist)
+    const d2 = state.display2
+    if (state.itemType === 'song' && d2.alwaysSongBackground !== false) background = d2.songBackground
+    else if (state.itemType === 'scripture' && d2.alwaysScriptureBackground !== false) background = d2.scriptureBackground
   }
 
   // Chroma key (ATEM): blank / empty areas are the key colour; keyed item types also lose their

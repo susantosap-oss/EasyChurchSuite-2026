@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { TopBar } from './TopBar'
 import { StatusBar } from './StatusBar'
 import { SecondScreenNotice } from './SecondScreenNotice'
@@ -14,7 +14,7 @@ import { RightPanel } from './right/RightPanel'
 import { SlideEditModal } from './center/SlideEditModal'
 import { useBgLibrary } from './center/BackgroundPanels'
 import { useAppSettings } from './settings/useAppSettings'
-import { applyAppDefaults, defaultTextStyle, chromaColor, chromaApplies } from './settings/appSettings'
+import { applyAppDefaults, applySettingsChange, defaultTextStyle, chromaColor, chromaApplies, type AppSettings } from './settings/appSettings'
 import { SettingsModal } from './settings/SettingsModal'
 import { switchWall } from '@/lib/matrix'
 import { openOutputChannel, type OutputMessage, type OutputState, type RunningText } from '@/lib/outputBus'
@@ -82,6 +82,13 @@ export function UnifiedLayout() {
   const [showSettings, setShowSettings]   = useState(false)
   const ui = useUiScale()
 
+  /** Settings ⚙ → Simpan: stored, and the songs / verses already in the list follow right away (no restart) */
+  const handleSaveSettings = useCallback(async (next: AppSettings) => {
+    const prev = appSettings
+    await saveAppSettings(next)
+    setItems(cur => cur.map(i => applySettingsChange(i, prev, next)))
+  }, [appSettings, saveAppSettings])
+
   /** "★ Simpan Default" in the Background Playlist → Settings → Background (Display 1) */
   const saveDefaultBackground = useCallback((kind: 'song' | 'scripture', bg: SlideBackground) => {
     const key = kind === 'song' ? 'songBackground' : 'scriptureBackground'
@@ -127,6 +134,13 @@ export function UnifiedLayout() {
   const effectiveLiveSlide: Slide | null = rawLiveSlide && (isClearText ? { ...rawLiveSlide, text: '', image: undefined } : withReference(rawLiveSlide))
 
   const quickItem = items.find(i => i.id === '__quick__')
+
+  // A verse from the Urutan Ibadah on air (not a quick verse): the Alkitab Pustaka follows it,
+  // so ↑↓ there continue from the list item that is live
+  const scriptureFollow = useMemo(() => (
+    isLive && !quickSlide && liveItem?.type === 'scripture' && liveItem.id !== '__quick__' && liveSlide?.label
+      ? { label: liveSlide.label, version: liveItem.subtitle || 'TB' } : null
+  ), [isLive, quickSlide, liveItem?.type, liveItem?.id, liveItem?.subtitle, liveSlide?.label])
 
   const liveBackground: SlideBackground = (() => {
     // Settings → Background "always use": songs / verses ignore their own and playlist backgrounds
@@ -775,6 +789,7 @@ ${name}` }],
           onAddSong={handleAddSong}
           onAddMedia={handleAddMedia}
           onQuickLaunch={handleQuickLaunch}
+          scriptureFollow={scriptureFollow}
           onLoadScene={handleLoadScene}
           currentScene={currentScene}
           onSceneSaved={setCurrentScene}
@@ -879,7 +894,7 @@ ${name}` }],
           settings={appSettings}
           bgLibrary={bgLibrary}
           currentScene={currentScene}
-          onSave={saveAppSettings}
+          onSave={handleSaveSettings}
           onCreateScene={handleCreateScene}
           onClose={() => setShowSettings(false)}
         />

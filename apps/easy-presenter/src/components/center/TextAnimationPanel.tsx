@@ -2,10 +2,10 @@
 
 import { useState } from 'react'
 import { SlideCanvas } from '../shared/SlideCanvas'
-import { DEFAULT_TEXT_ANIMATION, animGroupKey, resolveTextStyle } from '../types'
+import { DEFAULT_TEXT_ANIMATION, TEXT_EXIT_MS, animGroupKey, resolveTextStyle } from '../types'
 import type {
   ServiceItem, Slide, SlideBackground, TextAnimation,
-  TextEnterEffect, TextLoopEffect, TextAnimUnit,
+  TextEnterEffect, TextLoopEffect, TextAnimUnit, TextExitSpeed,
 } from '../types'
 import { groupColor } from '../left/AddSongModal'
 
@@ -21,6 +21,14 @@ const ENTER_OPTIONS: { id: TextEnterEffect; label: string }[] = [
   { id: 'pop',        label: 'Pop' },
   { id: 'flip',       label: 'Flip' },
   { id: 'type',       label: 'Ketik' },
+]
+
+/** Exit = the chosen entrance played backwards when the slide changes */
+const EXIT_OPTIONS: { id: TextExitSpeed; label: string }[] = [
+  { id: 'none',   label: 'Tidak ada' },
+  { id: 'fast',   label: 'Fast' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'slow',   label: 'Slow' },
 ]
 
 const LOOP_OPTIONS: { id: TextLoopEffect; label: string }[] = [
@@ -40,9 +48,9 @@ const UNIT_OPTIONS: { id: TextAnimUnit; label: string }[] = [
   { id: 'char',  label: 'Huruf' },
 ]
 
-/** A preset applied on top of the current animation (keeps its glow colour) */
+/** A preset applied on top of the current animation (keeps its glow colour and exit speed) */
 export function presetAnimation(preset: Partial<TextAnimation>, current: TextAnimation): TextAnimation {
-  return { ...DEFAULT_TEXT_ANIMATION, glowColor: current.glowColor, ...preset }
+  return { ...DEFAULT_TEXT_ANIMATION, glowColor: current.glowColor, ...(current.exit ? { exit: current.exit } : {}), ...preset }
 }
 
 /** Name of the preset this animation is; 'none' when off; null when hand-tuned */
@@ -201,6 +209,19 @@ export function TextAnimationPanel({ item, activeSlide, background, onChangeDefa
             {ENTER_OPTIONS.map(o => (
               <Chip key={o.id} active={anim.enter === o.id} onClick={() => set({ enter: o.id })}>{o.label}</Chip>
             ))}
+          </div>
+          <div className="flex items-center gap-1 flex-wrap">
+            <span className="text-[10px] w-10 flex-shrink-0" style={{ color: '#94a3b8' }}>Keluar</span>
+            {anim.enter === 'none' ? (
+              <span className="text-[10px]" style={{ color: '#64748b' }}>pilih efek Masuk dulu — Keluar = efek Masuk dibalik</span>
+            ) : (<>
+              {EXIT_OPTIONS.map(o => (
+                <Chip key={o.id} active={(anim.exit ?? 'none') === o.id} onClick={() => set({ exit: o.id })}>
+                  {o.label}{o.id !== 'none' && <span style={{ opacity: 0.6 }}> {TEXT_EXIT_MS[o.id]}ms</span>}
+                </Chip>
+              ))}
+              <span className="text-[10px] ml-1" style={{ color: '#64748b' }}>teks lama keluar dulu, lalu teks baru masuk</span>
+            </>)}
           </div>
           <div className="flex items-center gap-1 flex-wrap">
             <span className="text-[10px] w-10 flex-shrink-0" style={{ color: '#94a3b8' }}>Loop</span>

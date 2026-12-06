@@ -2,6 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Inter — default Bible verse font, shipped with the app (vendor/fonts → resources/fonts) so it looks
+   the same on every church PC, installed or not */
+@font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: local('Inter'), local('Inter Regular'), url('/api/fonts/file/Inter-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-weight: 600; font-display: swap; src: local('Inter SemiBold'), url('/api/fonts/file/Inter-SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-weight: 700; font-display: swap; src: local('Inter Bold'), url('/api/fonts/file/Inter-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'Inter'; font-weight: 800; font-display: swap; src: local('Inter ExtraBold'), url('/api/fonts/file/Inter-ExtraBold.ttf') format('truetype'); }
+
 * {
   box-sizing: border-box;
 }
@@ -81,6 +88,8 @@ input[type='range'] { accent-color: #3b82f6; }
 }
 @keyframes ec-in-flip { from { opacity: 0; transform: perspective(400px) rotateX(90deg) } to { opacity: 1; transform: none } }
 @keyframes ec-in-type { from { opacity: 0 } to { opacity: 1 } }
+/* New slide text waits (hidden) while the previous text plays its exit */
+@keyframes ec-appear  { from { opacity: 0 } to { opacity: 1 } }
 
 /* Loop */
 @keyframes ec-loop-pulse   { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.07) } }

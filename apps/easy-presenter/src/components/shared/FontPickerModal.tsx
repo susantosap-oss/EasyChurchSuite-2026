@@ -4,7 +4,8 @@ import { useState, useEffect, useRef } from 'react'
 
 // Curated Windows system fonts (fallback if queryLocalFonts unavailable)
 export const FALLBACK_FONTS: { name: string; category: string }[] = [
-  // Sans-serif
+  // Sans-serif — Inter ships with the app (globals.css), the others are Windows fonts
+  { name: 'Inter',                 category: 'Sans-serif' },
   { name: 'Segoe UI',              category: 'Sans-serif' },
   { name: 'Segoe UI Light',        category: 'Sans-serif' },
   { name: 'Segoe UI Semibold',     category: 'Sans-serif' },

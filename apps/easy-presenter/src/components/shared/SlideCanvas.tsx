@@ -1,7 +1,8 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from 'react'
 import type { SlideBackground, TextStyle, VerticalPosition, MandarinLines, TextAnimation, ImageFill } from '../types'
+import { textEffectStyle, textExitMs } from '../types'
 import { AnimatedText, hasTextAnimation } from './AnimatedText'
 
 /** Fonts with 汉字 glyphs (Windows ships Microsoft YaHei) — used when the chosen font has none */
@@ -12,12 +13,14 @@ const CJK_FALLBACK = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Sim
  * are drawn smaller (em of the 汉字 size, so auto-fit shrinks all three together) and can be hidden.
  * Animation: entrance of the whole block only (light on low-spec PCs).
  */
-function MandarinText({ text, m, style, anim }: { text: string; m: MandarinLines; style: CSSProperties; anim?: TextAnimation }) {
+function MandarinText({ text, m, style, anim, delayMs = 0 }: { text: string; m: MandarinLines; style: CSSProperties; anim?: TextAnimation; delayMs?: number }) {
   const l = text.split('\n')
   const rows: { zh: string; py: string; id: string }[] = []
   for (let i = 0; i < l.length; i += 3) rows.push({ zh: l[i] ?? '', py: l[i + 1] ?? '', id: l[i + 2] ?? '' })
+  // Delay fixed at mount (the text remounts per slide), so ending the exit phase doesn't shift it
+  const [delay] = useState(delayMs)
   const enter = anim && anim.enter !== 'none'
-    ? { animation: `ec-in-${anim.enter} ${anim.duration}ms ease-out both` } : {}
+    ? { animation: `ec-in-${anim.enter} ${anim.duration}ms ease-out ${delay}ms both` } : {}
   const sub: CSSProperties = { display: 'block', lineHeight: 1.25, whiteSpace: 'normal' }
   return (
     <div style={{ ...style, whiteSpace: 'normal', ...enter }}>
@@ -84,6 +87,18 @@ interface Props {
   imageFill?: ImageFill
 }
 
+/** Text of the previous slide while it plays its exit (the entrance reversed) */
+interface Outgoing {
+  n: number
+  ms: number
+  text: string
+  style: CSSProperties
+  container: CSSProperties
+  mandarin?: MandarinLines
+  enter: string
+}
+let outgoingSeq = 0
+
 /** Width / height of slide pictures already loaded — a page seen once is framed right away next time */
 const IMAGE_RATIO = new Map<string, number>()
 /** Blur radius of the side fill at 1920 px wide */
@@ -110,6 +125,29 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
   const fSize  = scaled ? textStyle.fontSize : Math.max(8, textStyle.fontSize * scale)
   const baseSize = scaled ? textStyle.fontSize : fSize
 
+  // ── Exit animation: when the text changes, the previous text plays its entrance backwards first,
+  // then the new text enters. Detected during render so the new text mounts already delayed.
+  const lastShown = useRef<{ text: string; style: CSSProperties; container: CSSProperties; textStyle: TextStyle; fontSize?: number } | null>(null)
+  const [phase, setPhase] = useState<{ text: string; out: Outgoing | null }>({ text, out: null })
+  let outgoing = phase.out
+  if (phase.text !== text) {
+    const last = lastShown.current
+    const ms   = animate && last?.text ? textExitMs(last.textStyle.animation) : 0
+    outgoing = ms && last ? {
+      n: ++outgoingSeq, ms, text: last.text, container: last.container, mandarin: last.textStyle.mandarin,
+      enter: last.textStyle.animation!.enter,
+      style: { ...last.style, ...(last.fontSize ? { fontSize: last.fontSize } : {}) },
+    } : null
+    setPhase({ text, out: outgoing })
+  }
+  useEffect(() => {
+    const out = phase.out
+    if (!out) return
+    const t = setTimeout(() => setPhase(p => (p.out?.n === out.n ? { ...p, out: null } : p)), out.ms)
+    return () => clearTimeout(t)
+  }, [phase.out])
+  const exitDelay = outgoing?.ms ?? 0
+
   // Auto-fit: long text (a long verse + its reference line) shrinks until it fits the frame
   // instead of being cut off at the top / bottom. Short text keeps the chosen size.
   const textLayerRef = useRef<HTMLDivElement>(null)
@@ -130,6 +168,7 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
         size = Math.max(min, size * 0.93)
         el.style.fontSize = `${size}px`
       }
+      if (lastShown.current?.text === text) lastShown.current.fontSize = size
     }
     fit()
     // Web fonts can finish loading after the first measurement
@@ -185,12 +224,19 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
     textAlign:        textStyle.textAlign,
     color:            textStyle.color,
     lineHeight:       textStyle.lineHeight,
-    textShadow:       textStyle.shadow ? '0 2px 8px rgba(0,0,0,0.9), 0 0 24px rgba(0,0,0,0.6)' : 'none',
-    WebkitTextStroke: textStyle.outline ? `2px ${textStyle.outlineColor}` : '0',
+    ...textEffectStyle(textStyle),
     whiteSpace:       'pre-line',
     margin:           0,
     maxWidth:         '100%',
   }
+
+  // What is on screen now — the exit of the next slide change starts from this
+  useLayoutEffect(() => {
+    // the auto-fitted size (set on the element by the effect above)
+    const el = textLayerRef.current?.firstElementChild as HTMLElement | null
+    lastShown.current = { text, style: textP, container: textContainerStyle, textStyle,
+      fontSize: el ? parseFloat(el.style.fontSize) || undefined : undefined }
+  })
 
   const W = scaled ? DESIGN_WIDTH       : '100%'
   const H = scaled ? DESIGN_WIDTH * 9/16 : '100%'
@@ -286,15 +332,26 @@ export function SlideCanvas({ text, background, textStyle, containerWidth = 284,
         />
       )}
 
-      {/* Text layer */}
-      <div ref={textLayerRef} style={textContainerStyle}>
+      {/* Previous slide's text leaving (exit = its entrance reversed) */}
+      {outgoing && (
+        <div key={outgoing.n} aria-hidden style={{ ...outgoing.container, pointerEvents: 'none',
+          animation: `ec-in-${outgoing.enter} ${outgoing.ms}ms ease-in reverse both` }}>
+          {outgoing.mandarin
+            ? <MandarinText text={outgoing.text} m={outgoing.mandarin} style={outgoing.style} />
+            : <p style={outgoing.style}>{outgoing.text}</p>}
+        </div>
+      )}
+
+      {/* Text layer — hidden while the previous text is still leaving */}
+      <div ref={textLayerRef} style={exitDelay
+        ? { ...textContainerStyle, animation: `ec-appear 1ms linear ${exitDelay}ms both` } : textContainerStyle}>
         {textStyle.mandarin ? (
           <MandarinText key={animate ? text + JSON.stringify(textStyle.animation) : undefined}
-            text={text} m={textStyle.mandarin} style={textP} anim={animate ? textStyle.animation : undefined} />
+            text={text} m={textStyle.mandarin} style={textP} anim={animate ? textStyle.animation : undefined} delayMs={exitDelay} />
         ) : animate && hasTextAnimation(textStyle.animation) ? (
           // key restarts the entrance whenever the slide text or settings change
           <AnimatedText key={text + JSON.stringify(textStyle.animation)}
-            text={text} anim={textStyle.animation} style={textP} />
+            text={text} anim={textStyle.animation} style={textP} delayMs={exitDelay} />
         ) : (
           <p style={textP}>{text}</p>
         )}

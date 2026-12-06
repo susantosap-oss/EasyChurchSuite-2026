@@ -1,6 +1,6 @@
 'use client'
 
-import type { CSSProperties, ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { TextAnimation } from '../types'
 import { useLowSpec } from '@/lib/perfMode'
 
@@ -18,6 +18,8 @@ interface Props {
   anim: TextAnimation
   /** Base paragraph style from SlideCanvas */
   style: CSSProperties
+  /** Wait this long before the entrance (the previous slide's exit) — read once at mount */
+  delayMs?: number
 }
 
 /**
@@ -25,14 +27,15 @@ interface Props {
  * Each unit gets the entrance animation followed by the loop effect, offset by
  * `stagger` per unit. Remount (via key) to replay the entrance.
  */
-export function AnimatedText({ text, anim: animIn, style }: Props) {
+export function AnimatedText({ text, anim: animIn, style, delayMs = 0 }: Props) {
+  const [startDelay] = useState(delayMs)
   // Low-spec PCs: keep the entrance, drop the continuous loop (glow / neon / pulse …)
   const lowSpec = useLowSpec()
   const anim = lowSpec ? { ...animIn, loop: 'none' as const } : animIn
   const enterMs = anim.enter === 'none' ? 0 : anim.duration
 
   const unitStyle = (i: number): CSSProperties => {
-    const delay = i * anim.stagger
+    const delay = startDelay + i * anim.stagger
     const parts: string[] = []
     if (anim.enter !== 'none') {
       parts.push(`ec-in-${anim.enter} ${anim.duration}ms ${ENTER_EASING[anim.enter] ?? 'ease-out'} ${delay}ms both`)

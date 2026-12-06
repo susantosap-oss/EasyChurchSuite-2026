@@ -5,7 +5,6 @@ import { useElementWidth } from '../../hooks/useElementWidth'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import type { Slide, SlideBackground, TextStyle, TextAnimation, ImageFill } from '../types'
 import { animGroupKey } from '../types'
-import { groupColor } from '../left/AddSongModal'
 import { ContextMenu, menuPosFrom, type MenuPos, type MenuItem } from '../shared/ContextMenu'
 
 // Pause length in bars (1 bar = the beat/slide setting); half bars for songs that breathe between lines
@@ -13,6 +12,31 @@ const JEDA_OPTIONS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5]
 /** Smallest card width — readable text on low-res screens; wider screens get more / bigger cards */
 const MIN_CARD_W = 140
 const GAP = 8   // matches gap-2
+
+/**
+ * Colour of a slide's title bar, so the operator sees the song structure at a glance:
+ * Verse 1 bright green, Verse 2 light green, Verse 3 cyan (4+ repeat), Chorus / Reff red-pink,
+ * Bridge red, Pre-Chorus amber; any other label (Intro, Slide 1, Hal 2 …) green.
+ */
+export function slideLabelColor(label: string): string {
+  if (/pre[-\s]?(chorus|reff?\b)/i.test(label)) return '#f59e0b'
+  if (/chorus|\breff?\b/i.test(label))          return '#e11d48'
+  if (/bridge/i.test(label))                    return '#dc2626'
+  const verse = /(?:verse|bait|stanza)\s*(\d+)?/i.exec(label)
+  if (verse) {
+    const n = Number(verse[1] ?? 1)
+    return ['#22c55e', '#bbf7d0', '#0891b2'][(Math.max(1, n) - 1) % 3]!
+  }
+  return '#15803d'
+}
+
+/** White text on dark colours, near-black on light ones (light green) */
+function readableOn(hex: string): string {
+  const n = parseInt(hex.slice(1), 16)
+  const lin = (c: number) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+  const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
+  return L > 0.35 ? '#052e16' : '#ffffff'
+}
 
 interface Props {
   slides: Slide[]
@@ -121,18 +145,23 @@ export function SlideGrid({
                   </div>
                 </div>
 
-                {/* Label row */}
-                <div className="px-2.5 py-1.5 flex items-center gap-2" style={{ borderTop: '1px solid #2a3347' }}>
-                  <span className="text-[10px] font-medium truncate flex-1"
-                    style={{ color: isActive ? '#93c5fd' : '#64748b' }}>
-                    {slide.label}
-                  </span>
-                  {groupAnimations?.[animGroupKey(slide.label)] && (
-                    <span className="text-[9px] flex-shrink-0" title={`Animasi grup ${animGroupKey(slide.label)}`}
-                      style={{ color: groupColor(slide.label) }}>✨</span>
-                  )}
-                  {isActive && <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: '#3b82f6' }} />}
-                </div>
+                {/* Label row — coloured by song part (Verse / Chorus / Bridge …) */}
+                {(() => {
+                  const barBg = slideLabelColor(slide.label)
+                  const barFg = readableOn(barBg)
+                  return (
+                    <div className="px-2.5 py-1 flex items-center gap-2" style={{ background: barBg }}>
+                      <span className="text-[11px] font-bold truncate flex-1" style={{ color: barFg }}>
+                        {slide.label}
+                      </span>
+                      {groupAnimations?.[animGroupKey(slide.label)] && (
+                        <span className="text-[9px] flex-shrink-0" title={`Animasi grup ${animGroupKey(slide.label)}`}
+                          style={{ color: barFg }}>✨</span>
+                      )}
+                      {isActive && <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: barFg, boxShadow: '0 0 0 2px #3b82f6' }} />}
+                    </div>
+                  )
+                })()}
               </button>
 
               {/* Jeda row — only when jeda editing is enabled */}

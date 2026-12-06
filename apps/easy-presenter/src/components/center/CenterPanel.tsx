@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react'
 import type { ServiceItem, TextStyle, TextAnimation, MediaControl, MediaStatus, SlideBackground, ImageFill } from '../types'
-import { pickedBackground, songIdOf, resolveImageFill, IMAGE_FILL_LABEL } from '../types'
+import { pickedBackground, songIdOf, resolveImageFill, resolveTextStyle, textEffectStyle, IMAGE_FILL_LABEL } from '../types'
 import { SlideGrid } from './SlideGrid'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import {
@@ -11,8 +11,6 @@ import {
 import { saveSongSettings } from '../shared/songSettings'
 import { TextAnimationPanel } from './TextAnimationPanel'
 import { MediaRemote } from './MediaRemote'
-import { TapTempoPanel } from './TapTempoPanel'
-import { useTapTempo } from '../../hooks/useTapTempo'
 import { FontDropdown } from '../shared/FontDropdown'
 import { FontSizeControl } from '../shared/FontSizeControl'
 
@@ -22,7 +20,7 @@ interface Props {
   liveSlideId: string | null
   isLive: boolean                        // global live state
   onSelectSlide: (id: string) => void   // single click — preview only
-  onGoLiveSlide: (id: string) => void   // double click / Ctrl+L — go live
+  onGoLiveSlide: (id: string) => void   // double click / Ctrl+Z — go live
   onGoLiveBackground: (bgId: string) => void  // double click in Background Playlist — background on air
   onClearLive: () => void               // Ctrl+C — clear text / page, keep background
   isClearLive: boolean                  // current clear-text state
@@ -65,7 +63,7 @@ const TYPE_BADGE: Record<string, { label: string; color: string }> = {
 
 export function CenterPanel({
   item, activeSlideId, liveSlideId, isLive,
-  onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, onEditSlide, onEditSong, onUpdateSlide, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
+  onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, onEditSlide, onEditSong, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
   mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground, defaultImageFill,
 }: Props) {
   const badge        = TYPE_BADGE[item.type] ?? TYPE_BADGE.announcement!
@@ -132,16 +130,8 @@ export function CenterPanel({
     }
   }
 
-  // Background Playlist | Font | Tap Tempo tab (songs). Tempo hook always runs (Rules of Hooks)
-  const [bgTab, setBgTab] = useState<'playlist' | 'font' | 'tempo'>('playlist')
-  const tempo = useTapTempo()
-  const [beatsPerSlide, setBeatsPerSlide] = useState(4)
-
-  // Stop the tempo when leaving songs
-  useEffect(() => {
-    if (!isSong && tempo.isRunning) tempo.reset()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSong])
+  // Background Playlist | Font tab (songs). Tap Tempo is hidden (not used in services).
+  const [bgTab, setBgTab] = useState<'playlist' | 'font'>('playlist')
 
   const [numpadDisplay, setNumpadDisplay] = useState('')
   const numpadBufferRef = useRef('')
@@ -163,7 +153,7 @@ export function CenterPanel({
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return
 
       // Song-only shortcuts
-      if (isSong && e.ctrlKey && e.key === 'l') { e.preventDefault(); onGoLiveSlide(activeSlideId); return }
+      if (isSong && e.ctrlKey && e.code === 'KeyZ' && !e.shiftKey) { e.preventDefault(); onGoLiveSlide(activeSlideId); return }
       // Clear text / page (background stays) — songs, scripture and presentation decks
       if ((isSong || isScripture || isDeck) && e.ctrlKey && e.key === 'c') { e.preventDefault(); onClearLive(); return }
 
@@ -286,14 +276,14 @@ export function CenterPanel({
         {isSong && (
           <button
             onClick={() => onGoLiveSlide(activeSlideId)}
-            title="Go Live slide ini (Ctrl+L)"
+            title="Go Live slide ini (Ctrl+Z)"
             className="text-xs px-2.5 py-1 rounded flex-shrink-0 transition-colors"
             style={{
               background: isSongLive ? '#14532d' : '#1e2535',
               color:      isSongLive ? '#86efac' : '#94a3b8',
               border:     `1px solid ${isSongLive ? '#166534' : '#2a3347'}`,
             }}
-          >▶ Live  <span style={{ opacity: 0.5, fontSize: 9 }}>Ctrl+L</span></button>
+          >▶ Live  <span style={{ opacity: 0.5, fontSize: 9 }}>Ctrl+Z</span></button>
         )}
 
         {!isMedia && (
@@ -338,8 +328,7 @@ export function CenterPanel({
                 color:            item.textStyle.color,
                 lineHeight:       item.textStyle.lineHeight,
                 whiteSpace:       'pre-line',
-                textShadow:       item.textStyle.shadow ? '0 2px 12px rgba(0,0,0,0.9), 0 0 32px rgba(0,0,0,0.6)' : 'none',
-                WebkitTextStroke: item.textStyle.outline ? `2px ${item.textStyle.outlineColor}` : '0',
+                ...textEffectStyle(item.textStyle),
                 margin:           0,
                 maxWidth:         '100%',
               }}>
@@ -518,7 +507,6 @@ export function CenterPanel({
               onEditSlide={isMedia ? undefined : onEditSlide}
               onEditAll={isSong && !item.songZhId ? onEditSong : undefined}
               groupAnimations={item.groupAnimations}
-              onUpdateSlide={isSong && bgTab === 'tempo' ? onUpdateSlide : undefined}
             />
           </div>
 
@@ -566,25 +554,28 @@ export function CenterPanel({
           </>)}
 
           {!isDeck && (<>
-          {/* ── BACKGROUND PLAYLIST | TAP TEMPO — 25 ── */}
+          {/* ── BACKGROUND PLAYLIST | FONT — 25 ── */}
           <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: '25 1 0', minHeight: 140 }}>
             {(() => {
+              // Real tabs: boxed, the open one filled blue, a divider after them
               const tabs = isSong ? (
-                <div className="flex items-center gap-3 h-full flex-shrink-0">
-                  {([['playlist', 'Background'], ['font', 'Font'], ['tempo', 'Tap Tempo']] as const).map(([id, label]) => (
-                    <button key={id} onClick={() => setBgTab(id)}
-                      className="text-[10px] font-bold uppercase tracking-widest h-full flex items-center gap-1.5 flex-shrink-0 whitespace-nowrap"
-                      style={{
-                        color: '#ffffff',
-                        opacity: bgTab === id ? 1 : 0.45,
-                        borderBottom: `2px solid ${bgTab === id ? '#3b82f6' : 'transparent'}`,
-                      }}>
-                      {label}
-                      {id === 'tempo' && tempo.isRunning && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" title={`${tempo.bpm} BPM`} />
-                      )}
-                    </button>
-                  ))}
+                <div className="flex items-end gap-1 h-full flex-shrink-0 -ml-1 pt-1">
+                  {([['playlist', '🖼 Background Playlist'], ['font', '🔤 Font']] as const).map(([id, label]) => {
+                    const on = bgTab === id
+                    return (
+                      <button key={id} onClick={() => setBgTab(id)}
+                        className="text-[10px] font-bold uppercase tracking-wider h-full px-3 flex items-center flex-shrink-0 whitespace-nowrap rounded-t-md"
+                        style={{
+                          background: on ? '#1d4ed8' : '#0f1117',
+                          color:      on ? '#ffffff' : '#94a3b8',
+                          border:     `1px solid ${on ? '#3b82f6' : '#2a3347'}`,
+                          borderBottom: 'none',
+                        }}>
+                        {label}
+                      </button>
+                    )
+                  })}
+                  <span className="self-center w-px h-4 ml-1.5" style={{ background: '#475569' }} />
                 </div>
               ) : undefined
               return (
@@ -606,23 +597,73 @@ export function CenterPanel({
                   {isSong && bgTab === 'font' && (() => {
                     const ownFont = item.slides.filter(sl => sl.textStyleOverride?.fontFamily).length
                     const ownSize = item.slides.filter(sl => sl.textStyleOverride?.fontSize != null).length
-                    // Set on the song, and slides with their own value for this key follow too ("semua slide")
-                    const applyAll = <K extends 'fontFamily' | 'fontSize'>(key: K, val: typeof item.textStyle[K]) => onUpdateItem({
-                      textStyle: { ...item.textStyle, [key]: val },
+                    // Set on the song, and slides with their own value for these keys follow too ("semua slide")
+                    const applyPatch = (patch: Partial<TextStyle>) => onUpdateItem({
+                      textStyle: { ...item.textStyle, ...patch },
                       slides: item.slides.map(sl => {
-                        if (sl.textStyleOverride?.[key] == null) return sl
-                        const { [key]: _drop, ...rest } = sl.textStyleOverride
+                        const o = sl.textStyleOverride
+                        if (!o || !Object.keys(patch).some(k => k in o)) return sl
+                        const rest = { ...o }
+                        for (const k of Object.keys(patch)) delete rest[k as keyof TextStyle]
                         return { ...sl, textStyleOverride: Object.keys(rest).length ? rest : undefined }
                       }),
                     })
+                    const applyAll = <K extends 'fontFamily' | 'fontSize'>(key: K, val: TextStyle[K]) => applyPatch({ [key]: val })
                     const applyFont = (fontFamily: string) => applyAll('fontFamily', fontFamily)
+                    const ts = item.textStyle
+                    const shadowPct = ts.shadowStrength ?? 50
+                    const strokePx  = ts.outlineWidth ?? 2
+                    const styleCol = (
+                      <div className="flex flex-col gap-1.5 flex-shrink-0" style={{ width: 'min(250px, 34%)' }}>
+                        <span className="text-[9px] uppercase tracking-widest" style={{ color: '#64748b' }}>Gaya huruf</span>
+                        <div className="flex gap-1">
+                          {([['normal', 'Normal'], ['bold', 'Bold']] as const).map(([w, label]) => (
+                            <button key={w} onClick={() => applyPatch({ fontWeight: w })}
+                              className="flex-1 text-[11px] py-1 rounded"
+                              style={{
+                                fontWeight: w === 'bold' ? 700 : 400,
+                                background: ts.fontWeight === w ? '#1d4ed8' : '#1e2535',
+                                color: '#ffffff', border: `1px solid ${ts.fontWeight === w ? '#3b82f6' : '#2a3347'}`,
+                              }}>{label}</button>
+                          ))}
+                        </div>
+                        {/* Shadow: on/off + strength */}
+                        <div className="flex items-center gap-1.5">
+                          <button onClick={() => applyPatch({ shadow: !ts.shadow })}
+                            className="text-[10px] w-16 py-0.5 rounded flex-shrink-0 font-semibold"
+                            style={{ background: ts.shadow ? '#1d4ed8' : '#1e2535', color: '#fff', border: `1px solid ${ts.shadow ? '#3b82f6' : '#2a3347'}` }}
+                            title="Bayangan di belakang huruf">Shadow</button>
+                          <input type="range" min={5} max={100} step={5} value={shadowPct} disabled={!ts.shadow}
+                            onKeyDown={e => e.stopPropagation()}
+                            onChange={e => applyPatch({ shadow: true, shadowStrength: Number(e.target.value) })}
+                            className="flex-1 min-w-0" title="Kekuatan shadow" />
+                          <span className="text-[9px] font-mono w-8 text-right flex-shrink-0" style={{ color: '#94a3b8' }}>{ts.shadow ? `${shadowPct}%` : 'off'}</span>
+                        </div>
+                        {/* Stroke: on/off + width + colour */}
+                        <div className="flex items-center gap-1.5">
+                          <button onClick={() => applyPatch({ outline: !ts.outline })}
+                            className="text-[10px] w-16 py-0.5 rounded flex-shrink-0 font-semibold"
+                            style={{ background: ts.outline ? '#1d4ed8' : '#1e2535', color: '#fff', border: `1px solid ${ts.outline ? '#3b82f6' : '#2a3347'}` }}
+                            title="Garis tepi huruf">Stroke</button>
+                          <input type="range" min={1} max={12} step={1} value={strokePx} disabled={!ts.outline}
+                            onKeyDown={e => e.stopPropagation()}
+                            onChange={e => applyPatch({ outline: true, outlineWidth: Number(e.target.value) })}
+                            className="flex-1 min-w-0" title="Tebal stroke (px, layar 1920)" />
+                          <span className="text-[9px] font-mono w-8 text-right flex-shrink-0" style={{ color: '#94a3b8' }}>{ts.outline ? `${strokePx}px` : 'off'}</span>
+                          <input type="color" value={ts.outlineColor} disabled={!ts.outline}
+                            onChange={e => applyPatch({ outline: true, outlineColor: e.target.value })}
+                            className="w-6 h-5 rounded cursor-pointer p-0 flex-shrink-0" title="Warna stroke"
+                            style={{ background: 'transparent', border: '1px solid #2a3347', opacity: ts.outline ? 1 : 0.4 }} />
+                        </div>
+                      </div>
+                    )
                     return (
                       <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
                         <PanelHeader title={tabs}>
                           <span className="text-[9px] truncate min-w-0" style={{ color: '#94a3b8' }}>Berlaku untuk semua slide lagu ini</span>
                         </PanelHeader>
                         <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 flex items-start gap-3">
-                          <div className="flex flex-col gap-1 flex-shrink-0" style={{ width: 'min(260px, 45%)' }}>
+                          <div className="flex flex-col gap-1 flex-shrink-0" style={{ width: 'min(240px, 33%)' }}>
                             <span className="text-[9px] uppercase tracking-widest" style={{ color: '#64748b' }}>Jenis font</span>
                             <FontDropdown value={item.textStyle.fontFamily} onChange={applyFont} />
                             {ownFont > 0 && (
@@ -639,6 +680,7 @@ export function CenterPanel({
                             )}
                             <span className="text-[9px]" style={{ color: '#475569' }}>Teks panjang tetap mengecil otomatis agar muat</span>
                           </div>
+                          {styleCol}
                           {item.textStyle.mandarin ? (() => {
                             // Mandarin song: which lines show + their size (relative to 汉字) — all slides, live follows
                             const m = item.textStyle.mandarin
@@ -682,50 +724,20 @@ export function CenterPanel({
                               </div>
                             )
                           })() : (
-                          <div className="flex-1 min-w-0 self-stretch flex flex-col items-center justify-center rounded-lg px-3 py-2"
-                            style={{ background: '#0f1117', border: '1px solid #2a3347' }}>
-                            <p className="text-lg truncate max-w-full"
-                              style={{ fontFamily: item.textStyle.fontFamily, color: '#f1f5f9', fontWeight: item.textStyle.fontWeight }}>
-                              Yesus Kristus adalah Tuhan
-                            </p>
-                            <p className="text-[11px] truncate max-w-full" style={{ fontFamily: item.textStyle.fontFamily, color: '#94a3b8' }}>
-                              AaBbCc 123 — Haleluya!
-                            </p>
+                          // Preview: the selected slide on the song's background, as it looks on screen
+                          <div className="flex-1 min-w-0 flex flex-col items-center gap-0.5">
+                            <div className="relative rounded-md overflow-hidden flex-shrink-0" style={{ width: 200, aspectRatio: '16 / 9', border: '1px solid #2a3347' }}>
+                              <SlideCanvas text={activeSlide?.text ?? 'Yesus Kristus adalah Tuhan'}
+                                background={pickedBackground(item) ?? activeSlide?.backgroundOverride ?? item.background}
+                                textStyle={{ ...resolveTextStyle(item, activeSlide), animation: undefined }} containerWidth={200} thumbnail />
+                            </div>
+                            <span className="text-[9px]" style={{ color: '#475569' }}>Preview slide terpilih</span>
                           </div>
                           )}
                         </div>
                       </div>
                     )
                   })()}
-                  {/* Kept mounted (hidden) so auto-advance and the T key keep working on the other tab */}
-                  {isSong && (
-                    <div className="flex-1 min-h-0 flex-col" style={{ display: bgTab === 'tempo' ? 'flex' : 'none' }}>
-                      <PanelHeader title={tabs}>
-                        <div className="flex-1" />
-                        <span className="text-[9px]" style={{ color: '#94a3b8' }}>T = tap · jeda per slide di Slide Grid</span>
-                      </PanelHeader>
-                      <TapTempoPanel
-                        slides={item.slides}
-                        activeSlideId={activeSlideId}
-                        liveSlideId={liveSlideId}
-                        background={pickedBackground(item) ?? item.background}
-                        textStyle={item.textStyle}
-                        bpm={tempo.bpm}
-                        setBpm={tempo.setBpm}
-                        currentBeat={tempo.currentBeat}
-                        tapCount={tempo.tapCount}
-                        isRunning={tempo.isRunning}
-                        tap={tempo.tap}
-                        stop={tempo.stop}
-                        reset={tempo.reset}
-                        beatsPerSlide={beatsPerSlide}
-                        setBeatsPerSlide={setBeatsPerSlide}
-                        isSongLive={isSongLive}
-                        onSelectSlide={onSelectSlide}
-                        onGoLiveSlide={onGoLiveSlide}
-                      />
-                    </div>
-                  )}
                 </>
               )
             })()}

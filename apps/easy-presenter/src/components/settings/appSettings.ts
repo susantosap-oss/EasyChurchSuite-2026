@@ -5,8 +5,12 @@ import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, DEFAULT_TEXT
 export type TextPosition = 'top' | 'center' | 'bottom'
 
 export interface DisplayTextSettings {
+  /** Songs (and other text items) */
   fontFamily: string
   bold: boolean
+  /** Bible verses have their own font */
+  scriptureFontFamily: string
+  scriptureBold: boolean
   italic: boolean
   shadow: boolean
   fontSize: number          // px @ 1920-wide design
@@ -191,9 +195,14 @@ export interface AppSettings {
   wall: { matrix: MatrixSettings }
 }
 
+/** Default verse font — Inter ships with the app (globals.css @font-face), so it works on every PC */
+export const DEFAULT_SCRIPTURE_FONT = 'Inter, sans-serif'
+
 const DEFAULT_TEXT: DisplayTextSettings = {
-  fontFamily: DEFAULT_TEXT_STYLE.fontFamily,
-  bold: false,
+  fontFamily: DEFAULT_TEXT_STYLE.fontFamily,   // Tahoma
+  bold: true,
+  scriptureFontFamily: DEFAULT_SCRIPTURE_FONT,
+  scriptureBold: true,
   italic: false,
   shadow: true,
   fontSize: DEFAULT_TEXT_STYLE.fontSize,
@@ -250,6 +259,8 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     if (x?.text && x.text.scriptureFontSize === undefined && x.text.fontSize !== undefined) text.scriptureFontSize = x.text.fontSize
     // Inter was the default slide font before Tahoma — settings that still hold it follow the new default
     if (text.fontFamily === OLD_DEFAULT_FONT) text.fontFamily = def.text.fontFamily
+    // Saved before songs and verses had their own font: new defaults Tahoma Bold (songs) / Inter Bold (verses)
+    if (x?.text && x.text.scriptureFontFamily === undefined) text.bold = true
     return { ...def, ...x, text }
   }
   return {
@@ -272,9 +283,10 @@ const POSITION_MAP: Record<TextPosition, VerticalPosition> = { top: 'top', cente
 
 /** Display text settings → the fields of TextStyle they control */
 export function textSettingsToStyle(t: DisplayTextSettings, kind: TextKind = 'song'): Partial<TextStyle> {
+  const sc = kind === 'scripture'
   return {
-    fontFamily: t.fontFamily,
-    fontWeight: t.bold ? 'bold' : 'normal',
+    fontFamily: sc ? t.scriptureFontFamily : t.fontFamily,
+    fontWeight: (sc ? t.scriptureBold : t.bold) ? 'bold' : 'normal',
     fontStyle: t.italic ? 'italic' : 'normal',
     shadow: t.shadow,
     fontSize: kind === 'scripture' ? t.scriptureFontSize : t.fontSize,
@@ -311,6 +323,54 @@ export function applyAppDefaults(item: ServiceItem, s: AppSettings): ServiceItem
     return { ...item, background: { ...s.display1.scriptureBackground }, textStyle: defaultTextStyle(s, 'scripture') }
   }
   return item
+}
+
+/**
+ * Settings were saved: bring the songs / verses already in the service up to date right away
+ * (no restart). Only what changed in Settings is applied, so the operator's other per-song choices stay.
+ */
+export function applySettingsChange(item: ServiceItem, prev: AppSettings, next: AppSettings): ServiceItem {
+  const kind: TextKind | null = item.type === 'song' ? 'song' : item.type === 'scripture' ? 'scripture' : null
+  if (!kind) return item
+  const before = textSettingsToStyle(prev.display1.text, kind)
+  const after  = textSettingsToStyle(next.display1.text, kind)
+  const patch: Partial<TextStyle> = {}
+  for (const k of Object.keys(after) as (keyof TextStyle)[]) {
+    if (before[k] !== after[k]) (patch as Record<string, unknown>)[k] = after[k]
+  }
+  let out = item
+  if (Object.keys(patch).length) {
+    out = {
+      ...out,
+      textStyle: { ...out.textStyle, ...patch },
+      // slides with their own value for a changed key follow the new setting too
+      slides: out.slides.map(sl => {
+        const o = sl.textStyleOverride
+        if (!o || !Object.keys(patch).some(k => k in o)) return sl
+        const rest = { ...o }
+        for (const k of Object.keys(patch)) delete rest[k as keyof TextStyle]
+        return { ...sl, textStyleOverride: Object.keys(rest).length ? rest : undefined }
+      }),
+    }
+  }
+  const bgKey = kind === 'song' ? 'songBackground' : 'scriptureBackground'
+  if (JSON.stringify(prev.display1[bgKey]) !== JSON.stringify(next.display1[bgKey])) {
+    out = { ...out, background: { ...next.display1[bgKey] } }
+  }
+  if (kind === 'song') {
+    const groups: [keyof AppSettings['animations'], string[]][] = [['verse', ['Verse']], ['chorus', ['Chorus', 'Reff']], ['bridge', ['Bridge']]]
+    for (const [key, names] of groups) {
+      if (JSON.stringify(prev.animations[key]) === JSON.stringify(next.animations[key])) continue
+      const ga = { ...(out.groupAnimations ?? {}) }
+      for (const n of names) {
+        const a = next.animations[key]
+        if (a) ga[n] = a
+        else delete ga[n]
+      }
+      out = { ...out, groupAnimations: Object.keys(ga).length ? ga : undefined }
+    }
+  }
+  return out
 }
 
 /** Animation presets offered in Settings (same family as the Animasi Teks panel) */

@@ -10,14 +10,22 @@ export interface ScriptureAddPayload {
   slides: Array<{ label: string; text: string }>
 }
 
+/** A verse of the service list that is on air — the Pustaka follows it */
+export interface ScriptureFollow { label: string; version: string }
+
 interface Props {
   onAdd: (payload: ScriptureAddPayload) => void
   onQuickLaunch: (text: string, label: string, version?: string) => void
+  /**
+   * Verse of an Urutan Ibadah item that is live: the Pustaka opens its chapter and selects it,
+   * so ↑↓ continue from the verse on air (not from the last verse added)
+   */
+  follow?: ScriptureFollow | null
 }
 
 type View = 'books' | 'chapters' | 'verses'
 
-export function ScriptureSearch({ onAdd, onQuickLaunch }: Props) {
+export function ScriptureSearch({ onAdd, onQuickLaunch, follow }: Props) {
   const [view, setView]                   = useState<View>('books')
   const [version, setVersion]             = useState('TB')
   const [showImport, setShowImport]       = useState(false)
@@ -146,6 +154,47 @@ export function ScriptureSearch({ onAdd, onQuickLaunch }: Props) {
     }
   }
 
+  // Follow the live service-list verse ("Yoh 3:16", version TB): open that chapter, select the verse
+  const followKey   = follow ? `${follow.label}|${follow.version}` : ''
+  const followedRef = useRef('')
+  useEffect(() => {
+    if (!follow || !followKey || followedRef.current === followKey || !books.length) return
+    followedRef.current = followKey
+    const want = versions.some(v => v.code === follow.version) ? follow.version : version
+    let alive = true, done = false
+    fetch(`/api/quick-search/?q=${encodeURIComponent(follow.label)}&v=${encodeURIComponent(want)}`)
+      .then(r => r.json() as Promise<{ found?: boolean; ref?: { bookNumber: number; chapter: number; verse?: number } }>)
+      .then(data => {
+        if (!alive) return
+        done = true
+        if (!data.found || !data.ref) return
+        const ref  = data.ref
+        const book = books.find(b => b.number === ref.bookNumber)
+        if (!book) return
+        const verseNo = ref.verse ?? 1
+        // Same chapter already open: just move the selection
+        if (view === 'verses' && want === version && selectedBook?.number === book.number
+            && selectedChapter === ref.chapter && verses.length && !loading) {
+          const idx = Math.max(0, verses.findIndex(v => v.verseNumber === verseNo))
+          setSelectedVerseIdx(idx)
+          requestAnimationFrame(() => verseRowRefs.current[idx]?.scrollIntoView({ block: 'center' }))
+          return
+        }
+        pendingVerseRef.current = verseNo
+        if (want !== version) setVersion(want)
+        setSelectedBook(book)
+        setSelectedChapter(ref.chapter)
+        setView('verses')
+        setQ('')
+      })
+      .catch(() => { /* retried when the live verse changes */ })
+    // Interrupted before the answer came: let the next run try again
+    return () => { alive = false; if (!done) followedRef.current = '' }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followKey, books.length])
+  // Nothing of the list on air any more: the same verse going live again is followed again
+  useEffect(() => { if (!followKey) followedRef.current = '' }, [followKey])
+
   /** Compact "go to verse" box for the chapter / verse views */
   const refJumpBox = (
     <div>
@@ -194,7 +243,7 @@ export function ScriptureSearch({ onAdd, onQuickLaunch }: Props) {
           goLiveVerse(prev)
           return prev
         })
-      } else if (e.key === 'Enter' || (e.ctrlKey && e.key === 'l')) {
+      } else if (e.key === 'Enter' || (e.ctrlKey && e.code === 'KeyZ' && !e.shiftKey)) {
         e.preventDefault()
         const v = verses[selectedVerseIdx]
         if (!v) return
@@ -415,7 +464,7 @@ export function ScriptureSearch({ onAdd, onQuickLaunch }: Props) {
           </div>
           {verses.length > 0 && (
             <p className="text-[9px] mt-0.5" style={{ color: '#374151' }}>
-              Klik 2× / Enter / Ctrl+L = Live ayat ini · ↑↓ = Live langsung
+              Klik 2× / Enter / Ctrl+Z = Live ayat ini · ↑↓ = Live langsung
             </p>
           )}
           {refJumpBox}

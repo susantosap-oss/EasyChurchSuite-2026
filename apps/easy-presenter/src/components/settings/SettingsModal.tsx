@@ -122,7 +122,12 @@ export function SettingsModal({ settings, bgLibrary, currentScene, onSave, onCre
     setSaving(true); setMsg(null)
     try {
       await onSave(draft)
-      setMsg({ ok: true, text: 'Settings tersimpan. Default baru berlaku untuk lagu / ayat yang ditambahkan setelah ini.' })
+      // GPU / memory are Electron switches read at start-up — everything else applies right away
+      const p0 = settings.performance, p1 = draft.performance
+      const needsRestart = p0.hardwareAcceleration !== p1.hardwareAcceleration
+        || p0.gpuRasterization !== p1.gpuRasterization || p0.maxMemoryMB !== p1.maxMemoryMB
+      setMsg({ ok: true, text: '✓ Tersimpan & langsung berlaku — lagu / ayat di Urutan Ibadah ikut berubah.'
+        + (needsRestart ? ' Pengaturan GPU / memori berlaku setelah aplikasi dibuka ulang.' : '') })
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Gagal menyimpan' })
     } finally {
@@ -214,7 +219,8 @@ function TextTab({ draft, patchText, setShowReference }: {
   patchText: (n: 1 | 2, p: Partial<DisplayTextSettings>) => void
   setShowReference: (v: boolean) => void
 }) {
-  const [fontFor, setFontFor] = useState<1 | 2 | null>(null)
+  const [fontFor, setFontFor] = useState<{ n: 1 | 2; kind: 'song' | 'scripture' } | null>(null)
+  const fontName = (f: string) => f.replace(/,.*$/, '').replace(/['"]/g, '')
   const positions: { id: TextPosition; label: string }[] = [
     { id: 'top', label: 'Atas' }, { id: 'center', label: 'Tengah' }, { id: 'bottom', label: 'Bawah' },
   ]
@@ -227,27 +233,38 @@ function TextTab({ draft, patchText, setShowReference }: {
           const styleSc = { ...DEFAULT_TEXT_STYLE, ...textSettingsToStyle(t, 'scripture') }
           return (
             <Section key={n} title={`Display ${n}`} note={n === 1 ? 'Default untuk lagu & ayat baru' : 'Dipakai Output Display 2 (mode Custom)'}>
+              {/* Songs and verses each have their own font + bold */}
+              {([
+                ['song', 'Font Lagu', t.fontFamily, t.bold, 'bold'],
+                ['scripture', 'Font Alkitab', t.scriptureFontFamily, t.scriptureBold, 'scriptureBold'],
+              ] as const).map(([kind, label, family, isBold, boldKey]) => (
+                <div key={kind}>
+                  <p className="text-[10px] mb-1" style={{ color: C.muted }}>{label}</p>
+                  <div className="flex gap-1">
+                    <button onClick={() => setFontFor({ n, kind })} className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-left text-sm flex justify-between"
+                      style={{ background: '#1e2535', border: `1px solid ${C.border}`, color: '#e2e8f0', fontFamily: family, fontWeight: isBold ? 700 : 400 }}>
+                      <span className="truncate">{fontName(family)}</span>
+                      <span className="text-[10px] flex-shrink-0" style={{ color: C.dim, fontWeight: 400 }}>▼ Pilih</span>
+                    </button>
+                    {([[true, 'Bold'], [false, 'Normal']] as const).map(([b, bl]) => (
+                      <button key={bl} onClick={() => patchText(n, { [boldKey]: b })}
+                        className="px-2.5 rounded-lg text-[12px] flex-shrink-0"
+                        style={{ fontWeight: b ? 700 : 400, background: isBold === b ? '#1d4ed8' : '#1e2535', color: '#fff',
+                          border: `1px solid ${isBold === b ? '#2563eb' : C.border}` }}>{bl}</button>
+                    ))}
+                  </div>
+                </div>
+              ))}
               <div>
-                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Font</p>
-                <button onClick={() => setFontFor(n)} className="w-full px-2.5 py-1.5 rounded-lg text-left text-sm flex justify-between"
-                  style={{ background: '#1e2535', border: `1px solid ${C.border}`, color: '#e2e8f0', fontFamily: t.fontFamily }}>
-                  <span className="truncate">{t.fontFamily.replace(/,.*$/, '').replace(/['"]/g, '')}</span>
-                  <span className="text-[10px]" style={{ color: C.dim }}>▼ Pilih</span>
-                </button>
-              </div>
-              <div>
-                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Gaya</p>
+                <p className="text-[10px] mb-1" style={{ color: C.muted }}>Gaya (Lagu & Alkitab)</p>
                 <div className="flex gap-1">
-                  {([['bold', 'B', { fontWeight: 700 }], ['italic', 'I', { fontStyle: 'italic' }], ['shadow', 'Shadow', {}]] as const).map(([k, label, css]) => (
+                  {([['italic', 'I', { fontStyle: 'italic' }], ['shadow', 'Shadow', {}]] as const).map(([k, label, css]) => (
                     <button key={k} onClick={() => patchText(n, { [k]: !t[k] })}
                       className="px-3 py-1 rounded-lg text-[12px]"
                       style={{ ...css, background: t[k] ? '#1d4ed8' : '#1e2535', color: '#fff', border: `1px solid ${t[k] ? '#2563eb' : C.border}` }}>
                       {label}
                     </button>
                   ))}
-                  <span className="text-[10px] self-center ml-1" style={{ color: C.dim }}>
-                    {!t.bold && !t.italic ? 'Normal' : ''}
-                  </span>
                 </div>
               </div>
               <div>
@@ -290,8 +307,10 @@ function TextTab({ draft, patchText, setShowReference }: {
         <Toggle on={draft.scripture.showReference} onChange={setShowReference} label="Tampilkan kitab, pasal & ayat" />
       </Section>
       {fontFor && (
-        <FontPickerModal currentFont={draft[`display${fontFor}`].text.fontFamily}
-          onSelect={f => patchText(fontFor, { fontFamily: f })} onClose={() => setFontFor(null)} />
+        <FontPickerModal
+          currentFont={fontFor.kind === 'song' ? draft[`display${fontFor.n}`].text.fontFamily : draft[`display${fontFor.n}`].text.scriptureFontFamily}
+          onSelect={f => patchText(fontFor.n, fontFor.kind === 'song' ? { fontFamily: f } : { scriptureFontFamily: f })}
+          onClose={() => setFontFor(null)} />
       )}
     </>
   )

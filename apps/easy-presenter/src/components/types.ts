@@ -27,8 +27,12 @@ export interface TextStyle {
   positionOffset: number    // extra px from edge (top→top offset, bottom→bottom offset)
   color: string
   shadow: boolean
+  /** Shadow strength 0–100 (undefined = 50, the classic look) */
+  shadowStrength?: number
   outline: boolean
   outlineColor: string
+  /** Stroke (outline) width, px @ 1920-wide design (undefined = 2) */
+  outlineWidth?: number
   lineHeight: number        // 1.0–3.0
   animation?: TextAnimation // optional — older scenes have none
   /** Mandarin song: slide text is 汉字 / pinyin / Indonesia triplets, drawn with their own sizes */
@@ -61,6 +65,16 @@ export interface TextAnimation {
   stagger: number           // ms — delay between consecutive units
   loopSpeed: number         // s  — one loop cycle
   glowColor: string         // glow / neon color
+  /** Exit when the slide changes: the entrance played backwards at this speed (undefined / 'none' = cut) */
+  exit?: TextExitSpeed
+}
+
+export type TextExitSpeed = 'none' | 'fast' | 'medium' | 'slow'
+export const TEXT_EXIT_MS: Record<TextExitSpeed, number> = { none: 0, fast: 250, medium: 500, slow: 800 }
+
+/** Exit duration (ms) of a slide's text animation — 0 when it has no exit or no entrance to reverse */
+export function textExitMs(anim: TextAnimation | undefined): number {
+  return anim && anim.enter !== 'none' && anim.exit ? TEXT_EXIT_MS[anim.exit] : 0
 }
 
 export const DEFAULT_TEXT_ANIMATION: TextAnimation = {
@@ -85,6 +99,22 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   outline: false,
   outlineColor: '#000000',
   lineHeight: 1.4,
+}
+
+/**
+ * Shadow + stroke of slide text. Sizes are in em of the chosen font size so they shrink together with
+ * auto-fit and with the preview scale. The stroke is painted behind the letters (paint-order), so it
+ * thickens the outline without eating the fill.
+ */
+export function textEffectStyle(t: TextStyle): { textShadow: string; WebkitTextStroke: string; paintOrder?: string } {
+  const em = (px: number) => `${(px / Math.max(1, t.fontSize)).toFixed(4)}em`
+  const k = Math.max(0, Math.min(100, t.shadowStrength ?? 50)) / 50     // 0…2, 1 = classic
+  const textShadow = t.shadow && k > 0
+    ? `0 ${em(2 * k)} ${em(8 * k)} rgba(0,0,0,${Math.min(1, 0.5 + 0.4 * k).toFixed(2)}), 0 0 ${em(24 * k)} rgba(0,0,0,${Math.min(1, 0.6 * k).toFixed(2)})`
+    : 'none'
+  const w = Math.max(0, t.outlineWidth ?? 2)
+  if (!t.outline || w === 0) return { textShadow, WebkitTextStroke: '0' }
+  return { textShadow, WebkitTextStroke: `${em(w * 2)} ${t.outlineColor}`, paintOrder: 'stroke fill' }
 }
 
 export const DEFAULT_SONG_BG: SlideBackground = {

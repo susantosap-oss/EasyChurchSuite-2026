@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { SchedulePanel } from './SchedulePanel'
 import { SongLibrary } from './SongLibrary'
 import { ScriptureSearch } from './ScriptureSearch'
-import type { ScriptureAddPayload } from './ScriptureSearch'
+import type { ScriptureAddPayload, ScriptureFollow } from './ScriptureSearch'
 import { MediaLibrary } from './MediaLibrary'
 import { MandarinLibrary } from './MandarinLibrary'
 import type { MediaFile } from './MediaLibrary'
@@ -27,6 +27,8 @@ interface Props {
   onAddSong: (item: ServiceItem, hasSavedSettings?: boolean) => void
   onAddMedia: (file: MediaFile) => void
   onQuickLaunch: (text: string, label: string, version?: string) => void
+  /** Live verse of a scripture item in the list — the Alkitab Pustaka follows it */
+  scriptureFollow?: ScriptureFollow | null
   onLoadScene: (items: ServiceItem[], scene: SceneRef) => void
   currentScene: SceneRef | null
   onSceneSaved: (scene: SceneRef) => void
@@ -35,7 +37,7 @@ interface Props {
 export function LeftPanel({
   service, activeItemId, liveItemId,
   onSelectItem, onDeleteItem, onMoveItem, onEditSong, onAddScripture, onAddSong, onAddMedia,
-  onQuickLaunch, onLoadScene, currentScene, onSceneSaved,
+  onQuickLaunch, scriptureFollow, onLoadScene, currentScene, onSceneSaved,
 }: Props) {
   const [libTab, setLibTab]       = useState<LibTab>('songs')
   const [splitPos, setSplitPos]   = useState(38)
@@ -139,7 +141,7 @@ export function LeftPanel({
             {libTab === 'songs'     && <SongLibrary onAdd={onAddSong} />}
             {libTab === 'mandarin'  && <MandarinLibrary onAdd={onAddSong} />}
             {libTab === 'scripture' && (
-              <ScriptureSearch onAdd={onAddScripture} onQuickLaunch={onQuickLaunch} />
+              <ScriptureSearch onAdd={onAddScripture} onQuickLaunch={onQuickLaunch} follow={scriptureFollow} />
             )}
             {libTab === 'media'     && <MediaLibrary onAdd={onAddMedia} />}
           </div>

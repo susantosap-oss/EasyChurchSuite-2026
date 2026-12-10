@@ -19,7 +19,7 @@ import { SettingsModal } from './settings/SettingsModal'
 import { switchWall } from '@/lib/matrix'
 import { openOutputChannel, type OutputMessage, type OutputState, type RunningText } from '@/lib/outputBus'
 import type { ServiceItem, SlideBackground, TextStyle, Slide, ImageFill, SongArrangement } from './types'
-import { songRefOf, saveSongArrangements } from './shared/songSettings'
+import { songRefOf, saveSongArrangements, SONG_ARRANGEMENTS_SAVED, type SongArrangementsSavedDetail } from './shared/songSettings'
 import { ArrangementModal } from './center/ArrangementModal'
 import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, resolveTextStyle, pickedBackground, withUniqueSlideIds, songIdOf, resolveImageFill } from './types'
 import { AddSongModal, SONG_EDITED, type EditableSong } from './left/AddSongModal'
@@ -419,14 +419,10 @@ ${name}` }],
    * the service gets the new list; the edited item keeps / switches its pick.
    */
   const saveArrangements = async (item: ServiceItem, list: SongArrangement[], defaultId: string | undefined, use: string | undefined) => {
+    // Library song: the SONG_ARRANGEMENTS_SAVED listener updates the other copies in the service
     const ref = songRefOf(item)
     if (ref) await saveSongArrangements(ref, list, defaultId)
-    const sameSong = (i: ServiceItem) => {
-      const r = songRefOf(i)
-      return !!ref && !!r && r.id === ref.id && r.zh === ref.zh
-    }
     const keep = (i: ServiceItem) => (i.arrangementId && list.some(a => a.id === i.arrangementId) ? i.arrangementId : undefined)
-    setItems(prev => prev.map(i => (i.id !== item.id && sameSong(i) ? { ...i, arrangements: list, defaultArrangementId: defaultId, arrangementId: keep(i) } : i)))
     setItemArrangement(item.id, { arrangements: list, defaultArrangementId: defaultId, arrangementId: use ?? keep(item) })
   }
 
@@ -469,6 +465,22 @@ ${name}` }],
     const onEdited = (e: Event) => applySongEditRef.current((e as CustomEvent<EditableSong>).detail)
     window.addEventListener(SONG_EDITED, onEdited)
     return () => window.removeEventListener(SONG_EDITED, onEdited)
+  }, [])
+
+  // Arrangements edited from the Pustaka: copies of that song in the service get the new list
+  const onArrangementsSavedRef = useRef((_d: SongArrangementsSavedDetail) => {})
+  onArrangementsSavedRef.current = d => {
+    for (const item of items) {
+      const r = songRefOf(item)
+      if (!r || r.id !== d.songId || r.zh !== d.zh) continue
+      const keep = item.arrangementId && d.arrangements.some(a => a.id === item.arrangementId) ? item.arrangementId : undefined
+      setItemArrangement(item.id, { arrangements: d.arrangements, defaultArrangementId: d.defaultArrangementId, arrangementId: keep })
+    }
+  }
+  useEffect(() => {
+    const on = (e: Event) => onArrangementsSavedRef.current((e as CustomEvent<SongArrangementsSavedDetail>).detail)
+    window.addEventListener(SONG_ARRANGEMENTS_SAVED, on)
+    return () => window.removeEventListener(SONG_ARRANGEMENTS_SAVED, on)
   }, [])
 
   const songEditItem = songEditItemId ? items.find(i => i.id === songEditItemId) ?? null : null

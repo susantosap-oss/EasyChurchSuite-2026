@@ -6,10 +6,11 @@ import { hasLookSettings } from '../types'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE, DEFAULT_MANDARIN_LINES } from '../types'
 import {
   applySongSettings, SONG_SETTINGS_SAVED, SONG_ARRANGEMENTS_SAVED, mergeSavedSettings, withArrangements,
-  type SongSettingsSavedDetail, type SongArrangementsSavedDetail,
+  saveSongArrangements, type SongSettingsSavedDetail, type SongArrangementsSavedDetail,
 } from '../shared/songSettings'
 import { zhSlideText, zhSearchText, zhQueryParts, type ZhRow } from '@/lib/mandarin'
 import { ImportMandarinModal } from './ImportMandarinModal'
+import { ArrangementModal } from '../center/ArrangementModal'
 
 interface ZhSong {
   id: number
@@ -28,6 +29,7 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
   const [q, setQ]             = useState('')
   const [showImport, setShowImport] = useState(false)
   const [confirmId, setConfirmId]   = useState<number | null>(null)
+  const [arrSong, setArrSong] = useState<ZhSong | null>(null)
 
   const fetchSongs = async () => {
     try {
@@ -141,6 +143,8 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
                 <button onClick={() => addToService(song)} className="text-[9px] px-2 py-0.5 rounded"
                   style={{ background: '#1d4ed8', color: 'white' }}>+ Ibadah</button>
+                <button onClick={() => setArrSong(song)} className="text-[9px] px-1.5 py-0.5 rounded"
+                  style={{ background: '#1e2535', color: '#93c5fd' }} title="Atur arrangement (urutan bagian lagu)">♫</button>
                 <button onClick={() => setConfirmId(song.id)} className="text-[9px] px-1.5 py-0.5 rounded"
                   style={{ background: '#3b1515', color: '#fca5a5' }} title="Hapus lagu">🗑</button>
               </div>
@@ -151,6 +155,17 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
 
       {showImport && (
         <ImportMandarinModal existingTitles={titles} onClose={() => setShowImport(false)} onImported={fetchSongs} />
+      )}
+      {arrSong && (
+        <ArrangementModal
+          title={arrSong.title}
+          slides={arrSong.slides.map((s, i) => ({ id: String(i), label: s.label, text: '' }))}
+          arrangements={arrSong.settings?.arrangements ?? []}
+          defaultId={arrSong.settings?.defaultArrangementId}
+          savesToSong
+          onSave={(list, defaultId) => saveSongArrangements({ id: arrSong.id, zh: true }, list, defaultId)}
+          onClose={() => setArrSong(null)}
+        />
       )}
     </>
   )

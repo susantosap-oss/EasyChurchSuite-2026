@@ -6,11 +6,12 @@ import type { ServiceItem, SongSettings } from '../types'
 import { hasLookSettings } from '../types'
 import {
   applySongSettings, SONG_SETTINGS_SAVED, SONG_ARRANGEMENTS_SAVED, mergeSavedSettings, withArrangements,
-  type SongSettingsSavedDetail, type SongArrangementsSavedDetail,
+  saveSongArrangements, type SongSettingsSavedDetail, type SongArrangementsSavedDetail,
 } from '../shared/songSettings'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE } from '../types'
 import { AddSongModal, SONG_EDITED, type EditableSong } from './AddSongModal'
 import { ImportSongsModal } from './ImportSongsModal'
+import { ArrangementModal } from '../center/ArrangementModal'
 import { SpellReviewModal } from './SpellReviewModal'
 import { buildSongIndex, searchSongs, type LyricHit } from '@/lib/songSearch'
 
@@ -39,6 +40,7 @@ export function SongLibrary({ onAdd }: Props) {
   const [confirmId, setConfirmId]   = useState<number | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [menu, setMenu] = useState<{ song: DbSong; pos: MenuPos } | null>(null)
+  const [arrSong, setArrSong] = useState<DbSong | null>(null)
 
   const fetchSongs = async () => {
     try {
@@ -322,8 +324,21 @@ export function SongLibrary({ onAdd }: Props) {
           onClose={() => setMenu(null)}
           items={[
             { label: '📝  Edit Lagu', onSelect: () => setEditing(menu.song) },
+            { label: '♫  Atur Arrangement', onSelect: () => setArrSong(menu.song) },
             { label: '🗑  Hapus Lagu', onSelect: () => setConfirmId(menu.song.id), danger: true },
           ]}
+        />
+      )}
+
+      {arrSong && (
+        <ArrangementModal
+          title={arrSong.title}
+          slides={arrSong.slides.map(s => ({ id: String(s.id), label: s.label, text: s.lyrics }))}
+          arrangements={arrSong.settings?.arrangements ?? []}
+          defaultId={arrSong.settings?.defaultArrangementId}
+          savesToSong
+          onSave={(list, defaultId) => saveSongArrangements({ id: arrSong.id, zh: false }, list, defaultId)}
+          onClose={() => setArrSong(null)}
         />
       )}
 

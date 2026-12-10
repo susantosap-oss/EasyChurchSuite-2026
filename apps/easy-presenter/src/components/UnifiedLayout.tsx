@@ -706,6 +706,8 @@ ${name}` }],
       entries: (activeItem.bgPlaylist ?? []).map(remoteBg),
       activeId: activeItem.activeBgId ?? null,
     },
+    props: propsApi.props.map(p => ({ id: p.id, name: p.name, on: activePropIds.includes(p.id), logo: p.isLogo })),
+    clear: { text: isClearText, bg: isClearBg },
   }
   const remoteJson = JSON.stringify(remoteSnapshot)
   useEffect(() => { window.electronAPI?.remoteSendState?.(remoteJson) }, [remoteJson])
@@ -719,6 +721,14 @@ ${name}` }],
       case 'live':  handleGoLive(); break
       case 'blank': handleBlank(); break
       case 'clear': handleClearText(); break
+      case 'prop':  if (propsApi.props.some(p => p.id === cmd.id)) toggleProp(cmd.id, cmd.on); break
+      case 'logo':  handleLogo(); break
+      case 'clearLayer':
+        if (cmd.layer === 'all') handleClearAll()
+        else if (cmd.layer === 'text') handleClearText()
+        else if (cmd.layer === 'bg') handleClearBg()
+        else if (cmd.layer === 'props') handleClearProps()
+        break
       case 'selectItem': {
         const item = items.find(i => i.id === cmd.id)
         if (item) { setActiveItemId(item.id); setActiveSlideId(item.slides[0]?.id ?? '') }

@@ -112,6 +112,16 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .bgt i{position:absolute;top:5px;left:5px;font-style:normal;font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;background:#2563eb;color:#fff;display:none}
 .bgt.act{border-color:#3b82f6}.bgt.act i{display:block}
 .bgt.lv{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.25)}.bgt.lv i{display:block;background:#dc2626}
+/* Props tab: Clear per layer, Logo, props on/off */
+.clr4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 2px 10px}
+.clr4 button{padding:10px 4px;border-radius:10px;background:#1e1215;border:1px solid #3b1515;color:#f87171;font-size:13px;font-weight:700}
+.clr4 button.on{background:#7c2d12;border-color:#c2410c;color:#fed7aa}
+.prp{display:flex;align-items:center;gap:10px;width:100%;padding:12px;margin-bottom:6px;border-radius:10px;background:#111827;border:1px solid #1f2937;text-align:left}
+.prp span{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prp b{font-size:12px;padding:4px 10px;border-radius:999px;background:#1e293b;color:#94a3b8}
+.prp.on{border-color:#16a34a;background:#052e16}.prp.on b{background:#16a34a;color:#fff}
+.logo{width:100%;padding:12px;margin-bottom:10px;border-radius:10px;background:#1e293b;border:1px solid #334155;color:#fbbf24;font-size:15px;font-weight:700}
+.logo.on{background:#a16207;border-color:#ca8a04;color:#fef3c7}
 /* Landscape (default for the remote): two columns */
 @media (orientation:landscape){
   .main{flex-direction:row}
@@ -169,6 +179,7 @@ function renderOperator() {
   $('t3').className = 'tab' + (tab === 'bible' ? ' on' : '');
   $('t4').className = 'tab' + (tab === 'media' ? ' on' : '');
   $('t5').className = 'tab' + (tab === 'bg' ? ' on' : '');
+  $('t6').className = 'tab' + (tab === 'props' ? ' on' : '');
   renderAnim();
   var pim = $('pvim');
   if (live && S.liveImage) { if (pim.getAttribute('data-u') !== S.liveImage) { pim.setAttribute('data-u', S.liveImage); pim.src = imgUrl(S.liveImage) } $('pv').className += ' pic' }
@@ -179,6 +190,7 @@ function renderOperator() {
   if (tab === 'bible') { renderBible(list); return }
   if (tab === 'media') { renderMedia(list); return }
   if (tab === 'bg') { renderBg(list); return }
+  if (tab === 'props') { renderProps(list); return }
   if (!S) { list.appendChild(el('div', 'empty', 'Menghubungkan…')); return }
   if (tab === 'slides') {
     if (!S.slides.length) { list.appendChild(el('div', 'empty', 'Belum ada item dipilih')); return }
@@ -218,6 +230,38 @@ function renderOperator() {
       list.appendChild(row);
     });
   }
+}
+
+// Props tab: Clear per layer (Semua · Teks · BG · Props), ⭐ Logo, each prop on/off
+function renderProps(list) {
+  if (!S) { list.appendChild(el('div', 'empty', 'Menghubungkan…')); return }
+  var c = S.clear || { text: S.isClear, bg: false };
+  var props = S.props || [];
+  var anyOn = props.some(function (p) { return p.on });
+  var row = el('div', 'clr4');
+  [['all', 'Semua', c.text && c.bg && !anyOn], ['text', 'Teks', c.text], ['bg', 'BG', c.bg], ['props', 'Props', false]].forEach(function (x) {
+    var b = el('button', x[2] ? 'on' : '', x[1]);
+    b.onclick = function () { send({ type: 'clearLayer', layer: x[0] }) };
+    row.appendChild(b);
+  });
+  list.appendChild(el('div', 'lh', 'CLEAR'));
+  list.appendChild(row);
+  var logos = props.filter(function (p) { return p.logo });
+  if (logos.length) {
+    var lon = logos.every(function (p) { return p.on });
+    var lb = el('button', 'logo' + (lon ? ' on' : ''), '⭐ Logo ' + (lon ? 'ON' : 'OFF'));
+    lb.onclick = function () { send({ type: 'logo' }) };
+    list.appendChild(lb);
+  }
+  list.appendChild(el('div', 'lh', 'PROPS'));
+  if (!props.length) { list.appendChild(el('div', 'empty', 'Belum ada props — buat di aplikasi (tab Props)')); return }
+  props.forEach(function (p) {
+    var b = el('button', 'prp' + (p.on ? ' on' : ''));
+    b.appendChild(el('span', null, (p.logo ? '⭐ ' : '') + p.name));
+    b.appendChild(el('b', null, p.on ? 'ON' : 'OFF'));
+    b.onclick = function () { send({ type: 'prop', id: p.id, on: !p.on }) };
+    list.appendChild(b);
+  });
 }
 
 // Animasi Teks presets for the selected item (all its slides) — rebuilt only when they change,
@@ -497,6 +541,7 @@ document.addEventListener('DOMContentLoaded', function () {
     $('t3').onclick = function () { tab = 'bible'; render() };
     $('t4').onclick = function () { tab = 'media'; M.files = null; render() };
     $('t5').onclick = function () { tab = 'bg'; render() };
+    $('t6').onclick = function () { tab = 'props'; render() };
   } else {
     $('zm').onclick = function () { scale = Math.max(0.5, scale - 0.1); try { localStorage.setItem('ec-scale', scale) } catch (e) {} fitLive() };
     $('zp').onclick = function () { scale = Math.min(2, scale + 0.1); try { localStorage.setItem('ec-scale', scale) } catch (e) {} fitLive() };
@@ -522,7 +567,7 @@ const OPERATOR_BODY = `
 <div class="row r3"><button class="btn go" id="go">● Go Live</button><button class="btn" id="bl">Blank</button><button class="btn clr" id="cl">Clear</button></div>
 <div class="anim hide" id="an"><small id="anl">ANIMASI TEKS</small><div class="ach" id="ach"></div></div>
 </div><div class="colB">
-<div class="tabs"><button class="tab on" id="t1">Slide</button><button class="tab" id="t2">Urutan</button><button class="tab" id="t3">Alkitab</button><button class="tab" id="t4">Media</button><button class="tab" id="t5">BG</button></div>
+<div class="tabs"><button class="tab on" id="t1">Slide</button><button class="tab" id="t2">Urutan</button><button class="tab" id="t3">Alkitab</button><button class="tab" id="t4">Media</button><button class="tab" id="t5">BG</button><button class="tab" id="t6">Props</button></div>
 <div class="list" id="ls"></div>
 </div></div>
 `

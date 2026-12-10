@@ -34,6 +34,10 @@ export interface RemoteSnapshot {
   textAnim: { presets: string[]; current: string | null } | null
   /** Operator: the selected item's Background Playlist (null for media items) */
   bgPlaylist: { entries: RemoteBg[]; activeId: string | null } | null
+  /** Operator: props library with ON state (logo = toggled by ⭐ Logo) */
+  props: { id: string; name: string; on: boolean; logo: boolean }[]
+  /** Operator: Clear per layer (text = same as isClear) */
+  clear: { text: boolean; bg: boolean }
 }
 
 /**
@@ -79,6 +83,10 @@ export type RemoteCommand =
   | { type: 'textAnim'; preset: string }
   /** Operator: pick a Background Playlist entry of the selected item (null = back to its default) */
   | { type: 'bg'; id: string | null }
+  /** Operator: switch one prop on / off, the ⭐ Logo props, Clear per layer */
+  | { type: 'prop'; id: string; on: boolean }
+  | { type: 'logo' }
+  | { type: 'clearLayer'; layer: 'all' | 'text' | 'bg' | 'props' }
 
 export const ITEM_KIND: Record<ItemType, string> = {
   song: 'Lagu', scripture: 'Alkitab', announcement: 'Pengumuman', media: 'Media',

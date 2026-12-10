@@ -222,6 +222,13 @@ export function UnifiedLayout() {
     setActivePropIds(prev => prev.filter(id => propsApi.props.some(p => p.id === id)))
   }, [propsApi.props])
   const propsOn = { display1: propsShownOn(appSettings, 'display1'), display2: propsShownOn(appSettings, 'display2') }
+  // Lyrics in subtitle mode (chroma key, text always at the bottom) share the bottom with a lower third
+  const subtitleClash = activeProps.some(p => p.anchor[0] === 'b')
+    ? ([1, 2] as const).filter(n => {
+        const o = appSettings.output[`display${n}`]
+        return propsOn[`display${n}`] && o.subtitle && chromaColor(o) != null
+      })
+    : []
 
   // L = Logo on/off, Shift+L = Clear Props (not while typing; Ctrl/Alt combos stay free)
   const propKeys = useRef({ logo: handleLogo, clear: handleClearProps })
@@ -907,6 +914,7 @@ ${name}` }],
               onLogo={handleLogo}
               onClearProps={handleClearProps}
               hiddenEverywhere={!propsOn.display1 && !propsOn.display2}
+              subtitleClash={subtitleClash.map(n => `Display ${n}`)}
             />
           }
           isEmpty={isEmpty}

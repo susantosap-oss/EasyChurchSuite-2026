@@ -11,7 +11,11 @@ interface Shown { p: PropDef; on: boolean }
  * rises a little (transform) unless Mode Spek Rendah is on. A prop switched off stays drawn for its
  * fade-out, then leaves. Nothing at all is rendered while no prop is on.
  */
-export function PropsLayer({ props, width }: { props: PropDef[]; width: number }) {
+export function PropsLayer({ props, width, bottomReserve = 0 }: {
+  props: PropDef[]; width: number
+  /** px kept free at the bottom (running text strip) — bottom-anchored props move up by this much */
+  bottomReserve?: number
+}) {
   const lowSpec = useLowSpec()
   const [shown, setShown] = useState<Shown[]>([])
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
@@ -57,13 +61,15 @@ export function PropsLayer({ props, width }: { props: PropDef[]; width: number }
 
   return (
     <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 15 }}>
-      {shown.map(({ p, on }) => <PropView key={p.id} p={p} on={on} scale={scale} width={width} lowSpec={lowSpec} />)}
+      {shown.map(({ p, on }) => <PropView key={p.id} p={p} on={on} scale={scale} width={width} lowSpec={lowSpec} bottomReserve={bottomReserve} />)}
     </div>
   )
 }
 
-function PropView({ p, on, scale, width, lowSpec }: { p: PropDef; on: boolean; scale: number; width: number; lowSpec: boolean }) {
+function PropView({ p, on, scale, width, lowSpec, bottomReserve }: { p: PropDef; on: boolean; scale: number; width: number; lowSpec: boolean; bottomReserve: number }) {
   const pos = anchorStyle(p, scale)
+  // Never under the running text strip
+  if (p.anchor[0] === 'b' && bottomReserve > 0) pos.bottom = (pos.bottom as number) + bottomReserve
   const rise = p.kind === 'lowerThird' && !lowSpec ? ` translateY(${on ? 0 : Math.round(24 * scale)}px)` : ''
   const ms = on ? p.fadeInMs : p.fadeOutMs
   const fontSize = p.size * scale

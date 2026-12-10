@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SlideCanvas } from '@/components/shared/SlideCanvas'
 import { textSettingsToStyle, chromaApplies } from '@/components/settings/appSettings'
-import { RunningTextOverlay } from '@/components/shared/RunningTextOverlay'
+import { RunningTextOverlay, tickerHeight } from '@/components/shared/RunningTextOverlay'
 import { PropsLayer } from '@/components/shared/PropsLayer'
 import { openOutputChannel, runningTextOn, type OutputMessage, type OutputState } from '@/lib/outputBus'
 import { setLowSpec } from '@/lib/perfMode'
@@ -108,7 +108,8 @@ export default function OutputPage() {
         )}
 
         {state && !state.blank && state.propsOn?.[`display${display}`] && (
-          <PropsLayer props={state.props ?? []} width={boxW} />
+          <PropsLayer props={state.props ?? []} width={boxW}
+            bottomReserve={state.runningText && runningTextOn(state.runningText, display) ? tickerHeight(boxW) : 0} />
         )}
 
         {state?.runningText && runningTextOn(state.runningText, display) && (

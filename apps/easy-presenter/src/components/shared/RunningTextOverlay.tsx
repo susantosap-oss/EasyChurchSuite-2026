@@ -3,6 +3,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { RunningText } from '@/lib/outputBus'
 
+/** Height of the ticker strip in a frame `width` px wide — props anchored at the bottom sit above it */
+export function tickerHeight(width: number): number {
+  return width * 0.032 * 1.9
+}
+
 /**
  * Ticker strip at the bottom of the live frame: white bar, black text scrolling across.
  * Speed is in frame widths per second, so the preview and the projector move alike.
@@ -22,7 +27,7 @@ export function RunningTextOverlay({ runningText, width }: { runningText: Runnin
 
   return (
     <div className="absolute left-0 right-0 bottom-0 overflow-hidden"
-      style={{ height: fontSize * 1.9, background: '#ffffff', zIndex: 20 }}>
+      style={{ height: tickerHeight(width), background: '#ffffff', zIndex: 20 }}>
       <style>{`
         @keyframes ec-ticker-ltr { from { transform: translateX(-100%) } to { transform: translateX(var(--ec-frame)) } }
         @keyframes ec-ticker-rtl { from { transform: translateX(var(--ec-frame)) } to { transform: translateX(-100%) } }

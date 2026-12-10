@@ -3,7 +3,7 @@
 import { SlideCanvas } from '../shared/SlideCanvas'
 import type { Slide, SlideBackground, TextStyle, MediaControl, MediaStatus, ImageFill } from '../types'
 import { OutputVideo } from './OutputVideo'
-import { RunningTextOverlay } from '../shared/RunningTextOverlay'
+import { RunningTextOverlay, tickerHeight } from '../shared/RunningTextOverlay'
 import { runningTextOn, type RunningText } from '@/lib/outputBus'
 import { PropsLayer } from '../shared/PropsLayer'
 import type { PropDef } from '@/lib/props'
@@ -98,7 +98,8 @@ export function OutputPanel({
                 <span className="text-[10px]" style={{ color: '#1f2937' }}>Belum ada output</span>
               </div>
             )}
-            {!isBlank && <PropsLayer props={previewProps} width={PREVIEW_W} />}
+            {!isBlank && <PropsLayer props={previewProps} width={PREVIEW_W}
+              bottomReserve={runningText && runningTextOn(runningText, 1) ? tickerHeight(PREVIEW_W) : 0} />}
             {/* This preview is Display 1 — a Display-2-only ticker is just flagged */}
             {runningText && runningTextOn(runningText, 1) && <RunningTextOverlay runningText={runningText} width={PREVIEW_W} />}
             {runningText && !runningTextOn(runningText, 1) && (

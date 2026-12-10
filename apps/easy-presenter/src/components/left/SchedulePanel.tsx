@@ -23,12 +23,22 @@ interface Props {
   /** Move item `id` to index `to` */
   onMove: (id: string, to: number) => void
   onEditSong: (id: string) => void
+  /** Songs: pick an arrangement (undefined = Default) / open the arrangement editor */
+  onSetArrangement: (id: string, arrangementId: string | undefined) => void
+  onEditArrangements: (id: string) => void
 }
 
-export function SchedulePanel({ service, activeItemId, liveItemId, onSelect, onDelete, onMove, onEditSong }: Props) {
+export function SchedulePanel({ service, activeItemId, liveItemId, onSelect, onDelete, onMove, onEditSong, onSetArrangement, onEditArrangements }: Props) {
   const [menu, setMenu] = useState<{ item: ServiceItem; pos: MenuPos } | null>(null)
   const menuItems = (item: ServiceItem, idx: number): MenuItem[] => [
     ...(item.type === 'song' && !item.songZhId ? [{ label: '📝  Edit Lagu', onSelect: () => onEditSong(item.id) }] : []),
+    ...(item.type === 'song' ? [
+      ...[{ id: undefined as string | undefined, name: 'Default' }, ...(item.arrangements ?? [])].map(a => {
+        const on = (item.arrangementId && item.arrangements?.some(x => x.id === item.arrangementId) ? item.arrangementId : undefined) === a.id
+        return { label: `${on ? '✓' : '♫'}  Urutan: ${a.name}`, onSelect: () => onSetArrangement(item.id, a.id) }
+      }),
+      { label: '✎  Atur arrangement…', onSelect: () => onEditArrangements(item.id) },
+    ] : []),
     ...(idx > 0 ? [
       { label: '⤒  Pindah ke paling atas', onSelect: () => onMove(item.id, 0) },
       { label: '▲  Naik satu', onSelect: () => onMove(item.id, idx - 1) },

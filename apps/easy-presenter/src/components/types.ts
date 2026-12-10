@@ -158,6 +158,8 @@ export interface ServiceItem {
   arrangements?: SongArrangement[]
   /** Songs: arrangement in use — undefined = Default (slides in their own order) */
   arrangementId?: string
+  /** Songs: the song's ★ default arrangement (kept so the editor does not lose it) */
+  defaultArrangementId?: string
 }
 
 /** A named order of a song's groups, e.g. ["Verse 1","Chorus","Verse 2","Chorus","Bridge","Chorus"] */

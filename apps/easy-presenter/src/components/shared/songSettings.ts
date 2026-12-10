@@ -48,6 +48,7 @@ export function applySongSettings(item: ServiceItem, settings: SongSettings | nu
     activeBgId:      settings.activeBgId,
     arrangements:    settings.arrangements,
     arrangementId:   settings.defaultArrangementId,
+    defaultArrangementId: settings.defaultArrangementId,
   }
 }
 

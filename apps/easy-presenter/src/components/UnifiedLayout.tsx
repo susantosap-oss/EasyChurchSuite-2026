@@ -271,6 +271,7 @@ export function UnifiedLayout() {
     props: activeProps,
     propsOn,
     clearBg: isClearBg,
+    hardBlank: isBlank,
   }
   const outputJson    = JSON.stringify(outputState)
   const outputChannel = useRef<BroadcastChannel | null>(null)

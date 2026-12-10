@@ -56,6 +56,8 @@ export interface OutputState {
   propsOn: { display1: boolean; display2: boolean }
   /** Clear Background: the background layer is off (black / the output's key colour), text stays */
   clearBg: boolean
+  /** The Blank button is on (`blank` is also true while nothing is live) — props hide only on this */
+  hardBlank: boolean
 }
 
 export interface ChromaKeyState { color: string | null; for: ChromaTarget; subtitle: boolean; subtitleSize: number }

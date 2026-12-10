@@ -14,7 +14,7 @@ import { RightPanel } from './right/RightPanel'
 import { SlideEditModal } from './center/SlideEditModal'
 import { useBgLibrary } from './center/BackgroundPanels'
 import { useAppSettings } from './settings/useAppSettings'
-import { applyAppDefaults, applySettingsChange, defaultTextStyle, chromaColor, chromaApplies, type AppSettings } from './settings/appSettings'
+import { applyAppDefaults, applySettingsChange, defaultTextStyle, chromaColor, chromaApplies, propsShownOn, type AppSettings } from './settings/appSettings'
 import { SettingsModal } from './settings/SettingsModal'
 import { switchWall } from '@/lib/matrix'
 import { openOutputChannel, type OutputMessage, type OutputState, type RunningText } from '@/lib/outputBus'
@@ -28,6 +28,8 @@ import { TEXT_ANIM_PRESETS, presetAnimation, presetNameOf } from './center/TextA
 import type { ScriptureAddPayload } from './left/ScriptureSearch'
 import type { MediaFile } from './left/MediaLibrary'
 import { useUiScale } from '@/hooks/useUiScale'
+import { useProps } from './right/useProps'
+import { PropsPanel } from './right/PropsPanel'
 
 // Shown while the Urutan Ibadah is empty; never part of `items`, so edits to it are no-ops
 const EMPTY_ITEM: ServiceItem = {
@@ -61,6 +63,11 @@ export function UnifiedLayout() {
   const [isLive, setIsLive]               = useState(false)
   const [quickSlide, setQuickSlide]       = useState<QuickSlide | null>(null)
   const [runningText, setRunningText]     = useState<RunningText | null>(null)
+  // Clear per layer: text (isClearText), background, props (props are simply switched off)
+  const [isClearBg, setIsClearBg]         = useState(false)
+  // Props switched on — session only, every start begins with none
+  const propsApi = useProps()
+  const [activePropIds, setActivePropIds] = useState<string[]>([])
   const [showRemote, setShowRemote]       = useState(false)
   const [remoteClients, setRemoteClients] = useState<RemoteInfo['clients']>({ operator: 0, speaker: 0 })
   const speakerDecks                      = useSpeakerDecks()
@@ -192,6 +199,46 @@ export function UnifiedLayout() {
     if (s.ended) setMediaControl(c => (c.loop || !c.playing ? c : { ...c, playing: false }))
   }, [])
 
+  // ── Props ──
+  const activeProps = propsApi.props.filter(p => activePropIds.includes(p.id))   // library order = stacking order
+  const logoIds     = propsApi.props.filter(p => p.isLogo).map(p => p.id)
+  const logoOn      = logoIds.length > 0 && logoIds.every(id => activePropIds.includes(id))
+  const toggleProp  = (id: string, on?: boolean) => setActivePropIds(prev => {
+    const want = on ?? !prev.includes(id)
+    return want ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter(x => x !== id)
+  })
+  const handleLogo  = () => setActivePropIds(prev => logoOn
+    ? prev.filter(id => !logoIds.includes(id))
+    : [...prev, ...logoIds.filter(id => !prev.includes(id))])
+  const handleClearProps = () => setActivePropIds([])
+  const handleClearBg    = () => setIsClearBg(v => !v)
+  /** Clear Semua: text + background off and props off; again (all cleared) → text + background back */
+  const handleClearAll   = () => {
+    if (isClearText && isClearBg && activeProps.length === 0) { setIsClearText(false); setIsClearBg(false); return }
+    setIsClearText(true); setIsClearBg(true); setActivePropIds([])
+  }
+  // Props that were deleted from the library drop out of the ON list
+  useEffect(() => {
+    setActivePropIds(prev => prev.filter(id => propsApi.props.some(p => p.id === id)))
+  }, [propsApi.props])
+  const propsOn = { display1: propsShownOn(appSettings, 'display1'), display2: propsShownOn(appSettings, 'display2') }
+
+  // L = Logo on/off, Shift+L = Clear Props (not while typing; Ctrl/Alt combos stay free)
+  const propKeys = useRef({ logo: handleLogo, clear: handleClearProps })
+  propKeys.current = { logo: handleLogo, clear: handleClearProps }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyL' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return
+      const t = e.target as HTMLElement | null
+      if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return
+      e.preventDefault()
+      if (e.shiftKey) propKeys.current.clear()
+      else propKeys.current.logo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // ── Live state → output windows (/output?display=1|2) ──
   const out1 = appSettings.output.display1
   const out2 = appSettings.output.display2
@@ -214,6 +261,9 @@ export function UnifiedLayout() {
     display2: appSettings.display2,
     display2Mode: appSettings.output.display2.mode,
     lowSpec: appSettings.performance.lowSpecMode,
+    props: activeProps,
+    propsOn,
+    clearBg: isClearBg,
   }
   const outputJson    = JSON.stringify(outputState)
   const outputChannel = useRef<BroadcastChannel | null>(null)
@@ -814,6 +864,10 @@ ${name}` }],
           onGoLiveBackground={handleGoLiveBackground}
           onClearLive={handleClearText}
           isClearLive={isClearText}
+          clearLayers={{
+            bg: isClearBg, propsOn: activeProps.length > 0,
+            onBg: handleClearBg, onProps: handleClearProps, onAll: handleClearAll,
+          }}
           onEditSlide={setEditSlideId}
           onEditSong={() => setSongEditItemId(activeItem.id)}
           onUpdateSlide={updateSlide}
@@ -830,6 +884,21 @@ ${name}` }],
         )}
 
         <RightPanel
+          previewProps={propsOn.display1 ? activeProps : []}
+          clearBg={isClearBg}
+          propsOnCount={activeProps.length}
+          propsPanel={
+            <PropsPanel
+              api={propsApi}
+              activeIds={activePropIds}
+              onToggle={id => toggleProp(id)}
+              logoOn={logoOn}
+              hasLogo={logoIds.length > 0}
+              onLogo={handleLogo}
+              onClearProps={handleClearProps}
+              hiddenEverywhere={!propsOn.display1 && !propsOn.display2}
+            />
+          }
           isEmpty={isEmpty}
           runningText={runningText}
           onRunningText={setRunningText}

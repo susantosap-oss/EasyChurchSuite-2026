@@ -2,6 +2,7 @@
 // BroadcastChannel works between same-origin windows — browser tabs and Electron windows alike.
 import type { ItemType, SlideBackground, TextStyle, ImageFill } from '@/components/types'
 import type { AppSettings, ChromaTarget } from '@/components/settings/appSettings'
+import type { PropDef } from '@/lib/props'
 
 export const OUTPUT_CHANNEL = 'easychurch-output'
 
@@ -49,6 +50,12 @@ export interface OutputState {
   display2: AppSettings['display2']
   display2Mode: AppSettings['output']['display2']['mode']
   lowSpec: boolean
+  /** Props switched on (empty = none — the output looks exactly as without props) */
+  props: PropDef[]
+  /** Which outputs show props (Settings → Output, Mode ATEM) */
+  propsOn: { display1: boolean; display2: boolean }
+  /** Clear Background: the background layer is off (black / the output's key colour), text stays */
+  clearBg: boolean
 }
 
 export interface ChromaKeyState { color: string | null; for: ChromaTarget; subtitle: boolean; subtitleSize: number }

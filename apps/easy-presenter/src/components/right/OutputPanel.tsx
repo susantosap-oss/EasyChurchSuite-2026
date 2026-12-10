@@ -5,6 +5,8 @@ import type { Slide, SlideBackground, TextStyle, MediaControl, MediaStatus, Imag
 import { OutputVideo } from './OutputVideo'
 import { RunningTextOverlay } from '../shared/RunningTextOverlay'
 import { runningTextOn, type RunningText } from '@/lib/outputBus'
+import { PropsLayer } from '../shared/PropsLayer'
+import type { PropDef } from '@/lib/props'
 
 /** Inner width of the 16:9 preview (300px panel − padding − border) */
 const PREVIEW_W = 276
@@ -31,17 +33,22 @@ interface Props {
   onPrev: () => void
   onBlank: () => void
   onGoLive: () => void
+  /** Props Display 1 shows (empty when none are on or Display 1 does not show props) */
+  previewProps: PropDef[]
+  /** Clear Background is on */
+  clearBg: boolean
 }
 
 export function OutputPanel({
   liveSlide, isBlank, isLive, background, imageFill, textStyle,
   liveMediaUrl, liveMediaType, runningText, chromaKey, keyLive, subtitle, subtitleSize, mediaControl, onMediaStatus,
-  onNext, onPrev, onBlank, onGoLive,
+  onNext, onPrev, onBlank, onGoLive, previewProps, clearBg,
 }: Props) {
   const showMedia = isLive && !isBlank && liveMediaUrl && liveMediaType
   const idleColor = chromaKey ?? '#000'
   // Mirror what Display 1 sends: key colour instead of the slide background, text at the bottom
-  const bg: SlideBackground = chromaKey && keyLive ? { type: 'solid', color: chromaKey } : background
+  const bg: SlideBackground = clearBg ? { type: 'solid', color: idleColor }
+    : chromaKey && keyLive ? { type: 'solid', color: chromaKey } : background
   const style: TextStyle = chromaKey && keyLive && subtitle
     ? { ...textStyle, verticalPosition: 'bottom', fontSize: subtitleSize }
     : textStyle
@@ -91,6 +98,7 @@ export function OutputPanel({
                 <span className="text-[10px]" style={{ color: '#1f2937' }}>Belum ada output</span>
               </div>
             )}
+            {!isBlank && <PropsLayer props={previewProps} width={PREVIEW_W} />}
             {/* This preview is Display 1 — a Display-2-only ticker is just flagged */}
             {runningText && runningTextOn(runningText, 1) && <RunningTextOverlay runningText={runningText} width={PREVIEW_W} />}
             {runningText && !runningTextOn(runningText, 1) && (

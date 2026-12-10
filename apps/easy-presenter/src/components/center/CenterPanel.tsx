@@ -24,6 +24,8 @@ interface Props {
   onGoLiveBackground: (bgId: string) => void  // double click in Background Playlist — background on air
   onClearLive: () => void               // Ctrl+C — clear text / page, keep background
   isClearLive: boolean                  // current clear-text state
+  /** The other Clear layers: background (toggle), props (switch all off), everything */
+  clearLayers: { bg: boolean; propsOn: boolean; onBg: () => void; onProps: () => void; onAll: () => void }
   onEditSlide: (slideId: string) => void
   onEditSong: () => void                 // whole song text (Edit Lagu)
   onUpdateSlide: (slideId: string, updates: Partial<ServiceItem['slides'][0]>) => void
@@ -63,7 +65,7 @@ const TYPE_BADGE: Record<string, { label: string; color: string }> = {
 
 export function CenterPanel({
   item, activeSlideId, liveSlideId, isLive,
-  onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, onEditSlide, onEditSong, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
+  onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, clearLayers, onEditSlide, onEditSong, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
   mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground, defaultImageFill,
 }: Props) {
   const badge        = TYPE_BADGE[item.type] ?? TYPE_BADGE.announcement!
@@ -256,21 +258,37 @@ export function CenterPanel({
           </span>
         )}
 
-        {/* Clear Text — songs and scripture; Clear Slide — presentation decks */}
-        {(isSong || isScripture || isDeck) && (
-          <button
-            onClick={onClearLive}
-            title={isDeck
-              ? 'Clear slide: layar menampilkan background playlist (Ctrl+C) — klik 2× slide untuk tayang lagi'
-              : 'Clear teks output, background tetap (Ctrl+C)'}
-            className="text-xs px-2.5 py-1 rounded flex-shrink-0 transition-colors"
-            style={{
-              background: isClearLive ? '#7c2d12' : '#1e1215',
-              color:      isClearLive ? '#fed7aa' : '#f87171',
-              border:     `1px solid ${isClearLive ? '#c2410c' : '#3b1515'}`,
-            }}
-          >{isClearLive ? '▣ Cleared' : isDeck ? '▣ Clear Slide' : '▣ Clear'}</button>
-        )}
+        {/* Clear per layer: Semua · Teks/Slide · Background · Props */}
+        <div className="flex items-center flex-shrink-0 rounded overflow-hidden" style={{ border: '1px solid #3b1515' }}>
+          <span className="text-[10px] px-1.5 self-stretch flex items-center" style={{ background: '#1e1215', color: '#94a3b8' }}>Clear</span>
+          {(() => {
+            const textCleared = isClearLive
+            const allCleared  = textCleared && clearLayers.bg && !clearLayers.propsOn
+            const seg = (on: boolean) => ({
+              background: on ? '#7c2d12' : '#1e1215',
+              color:      on ? '#fed7aa' : '#f87171',
+              borderLeft: '1px solid #3b1515',
+            })
+            return (<>
+              <button onClick={clearLayers.onAll} title="Clear semua layer: teks, background & props — klik lagi untuk tampilkan teks & background"
+                className="text-xs px-2 py-1 transition-colors" style={seg(allCleared)}>Semua</button>
+              {(isSong || isScripture || isDeck) && (
+                <button
+                  onClick={onClearLive}
+                  title={isDeck
+                    ? 'Clear slide: layar menampilkan background playlist (Ctrl+C) — klik 2× slide untuk tayang lagi'
+                    : 'Clear teks output, background tetap (Ctrl+C)'}
+                  className="text-xs px-2 py-1 transition-colors" style={seg(textCleared)}
+                >{isDeck ? 'Slide' : 'Teks'}</button>
+              )}
+              <button onClick={clearLayers.onBg} title="Clear background: hitam (atau warna chroma), teks tetap"
+                className="text-xs px-2 py-1 transition-colors" style={seg(clearLayers.bg)}>BG</button>
+              <button onClick={clearLayers.onProps} disabled={!clearLayers.propsOn} title="Matikan semua props (Shift+L)"
+                className="text-xs px-2 py-1 transition-colors"
+                style={{ ...seg(false), color: clearLayers.propsOn ? '#f87171' : '#4b5563' }}>Props</button>
+            </>)
+          })()}
+        </div>
 
         {/* Go Live shortcut hint + button */}
         {isSong && (

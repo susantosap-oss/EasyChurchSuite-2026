@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SlideCanvas } from '@/components/shared/SlideCanvas'
 import { textSettingsToStyle, chromaApplies } from '@/components/settings/appSettings'
 import { RunningTextOverlay } from '@/components/shared/RunningTextOverlay'
+import { PropsLayer } from '@/components/shared/PropsLayer'
 import { openOutputChannel, runningTextOn, type OutputMessage, type OutputState } from '@/lib/outputBus'
 import { setLowSpec } from '@/lib/perfMode'
 import type { SlideBackground, TextStyle } from '@/components/types'
@@ -76,6 +77,8 @@ export default function OutputPage() {
     background = { type: 'solid', color: key.color }
     if (key.subtitle && textStyle) textStyle = { ...textStyle, verticalPosition: 'bottom', fontSize: key.subtitleSize }
   }
+  // Clear Background: only the text (and props) over plain black / the key colour
+  if (state?.clearBg) background = { type: 'solid', color: idle }
 
   return (
     <div className="w-screen h-screen flex items-center justify-center overflow-hidden" style={{ cursor: 'none', background: idle }}>
@@ -102,6 +105,10 @@ export default function OutputPage() {
               animate
             />
           ) : null
+        )}
+
+        {state && !state.blank && state.propsOn?.[`display${display}`] && (
+          <PropsLayer props={state.props ?? []} width={boxW} />
         )}
 
         {state?.runningText && runningTextOn(state.runningText, display) && (

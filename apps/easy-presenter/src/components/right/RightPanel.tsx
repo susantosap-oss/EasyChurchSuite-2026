@@ -1,14 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { OutputPanel } from './OutputPanel'
 import { StudioPanel } from './StudioPanel'
 import { FormatPanel } from './FormatPanel'
 import type { Slide, ServiceItem, SlideBackground, TextStyle, MediaControl, MediaStatus, ImageFill } from '../types'
 import type { RunningText } from '@/lib/outputBus'
 import type { BgLibrary } from '../center/BackgroundPanels'
+import type { PropDef } from '@/lib/props'
 
-type BottomTab = 'format' | 'studio'
+type BottomTab = 'format' | 'studio' | 'props'
 
 interface Props {
   liveSlide: Slide | null
@@ -38,6 +39,13 @@ interface Props {
   onUpdateBackground: (bg: SlideBackground) => void
   onUpdateTextStyle: (style: Partial<TextStyle>) => void
   bgLibrary: BgLibrary
+  /** Props Display 1 shows, for the preview */
+  previewProps: PropDef[]
+  clearBg: boolean
+  /** Content of the Props tab */
+  propsPanel: ReactNode
+  /** Number of props on — shown on the tab */
+  propsOnCount: number
 }
 
 export function RightPanel(props: Props) {
@@ -46,6 +54,7 @@ export function RightPanel(props: Props) {
     activeItem, liveBackground, liveImageFill, liveTextStyle, liveSlide,
     liveMediaUrl, liveMediaType,
     onUpdateBackground, onUpdateTextStyle, bgLibrary, isEmpty, runningText, onRunningText, chromaKey, keyLive, subtitle, subtitleSize,
+    propsPanel, propsOnCount,
     ...panelProps
   } = props
 
@@ -102,7 +111,7 @@ export function RightPanel(props: Props) {
           className="flex items-center px-3 h-8 gap-1 flex-shrink-0"
           style={{ background: '#161b27', borderBottom: '1px solid #2a3347' }}
         >
-          {(['format', 'studio'] as BottomTab[]).map(t => (
+          {(['format', 'studio', 'props'] as BottomTab[]).map(t => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -113,7 +122,10 @@ export function RightPanel(props: Props) {
                 borderBottom: tab === t ? '2px solid #3b82f6' : '2px solid transparent',
               }}
             >
-              {t === 'format' ? 'Format' : 'Studio'}
+              {t === 'format' ? 'Format' : t === 'studio' ? 'Studio' : 'Props'}
+              {t === 'props' && propsOnCount > 0 && (
+                <span className="ml-1 text-[9px] px-1 rounded-full font-bold" style={{ background: '#16a34a', color: '#fff' }}>{propsOnCount}</span>
+              )}
             </button>
           ))}
           <div className="flex-1" />
@@ -142,6 +154,7 @@ export function RightPanel(props: Props) {
           {tab === 'studio' && (
             <StudioPanel liveSlide={liveSlide} runningText={runningText} onRunningText={onRunningText} />
           )}
+          {tab === 'props' && propsPanel}
         </div>
       </div>
     </div>

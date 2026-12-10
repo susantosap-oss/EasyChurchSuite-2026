@@ -193,6 +193,27 @@ export interface AppSettings {
   /** Reserved — NDI output is not implemented yet (needs the NDI SDK native addon) */
   ndi: { enabled: boolean; sourceName: string }
   wall: { matrix: MatrixSettings }
+  /** Props (logo / text / lower third over the slide): where they show */
+  props: PropsSettings
+}
+
+export type PropsOutput = 'display1' | 'display2' | 'stage' | 'browser'
+
+export interface PropsSettings {
+  /**
+   * Mode ATEM: the logo is keyed in by the ATEM — an output whose chroma key is on never shows props.
+   * Off (default) = props show on every output ticked below.
+   */
+  atemMode: boolean
+  /** Outputs that show props. Stage / Browser Source are kept for when those outputs exist */
+  on: Record<PropsOutput, boolean>
+}
+
+/** Does this output show props? (Mode ATEM hides them where the chroma key is on) */
+export function propsShownOn(s: AppSettings, out: PropsOutput): boolean {
+  if (!s.props.on[out]) return false
+  if (s.props.atemMode && (out === 'display1' || out === 'display2') && chromaColor(s.output[out]) != null) return false
+  return true
 }
 
 /** Default verse font — Inter ships with the app (globals.css @font-face), so it works on every PC */
@@ -245,6 +266,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
       wallOff: [{ out: 3, in: 1 }, { out: 4, in: 1 }],
     },
   },
+  props: { atemMode: false, on: { display1: true, display2: true, stage: false, browser: false } },
 }
 
 const OLD_DEFAULT_FONT = 'Inter, sans-serif'
@@ -276,6 +298,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     performance: { ...d.performance, ...r.performance, video: { ...d.performance.video, ...r.performance?.video } },
     ndi: { ...d.ndi, ...r.ndi },
     wall: { ...d.wall, ...r.wall, matrix: { ...d.wall.matrix, ...r.wall?.matrix } },
+    props: { ...d.props, ...r.props, on: { ...d.props.on, ...r.props?.on } },
   }
 }
 

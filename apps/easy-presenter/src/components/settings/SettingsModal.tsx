@@ -9,7 +9,7 @@ import type { SlideBackground } from '../types'
 import type { SceneRef } from '../left/SaveSceneModal'
 import {
   ANIMATION_PRESETS, presetNameOf, textSettingsToStyle, defaultTextStyle,
-  MATRIX_TEMPLATES, matrixCommands, describeRoutes, SOLID_PRESETS, hexToRgb, rgbToHex,
+  MATRIX_TEMPLATES, matrixCommands, propsShownOn, chromaColor, type PropsOutput, describeRoutes, SOLID_PRESETS, hexToRgb, rgbToHex,
   type AppSettings, type MatrixSettings, type MatrixRoute, type DisplaySettings, type DisplayTextSettings, type TextPosition,
 } from './appSettings'
 import { DEFAULT_TEXT_STYLE, IMAGE_FILL_LABEL } from '../types'
@@ -616,6 +616,8 @@ function OutputTab({ draft, setDraft }: { draft: AppSettings; setDraft: React.Di
         )
       })}
 
+      <PropsOutputSection draft={draft} setDraft={setDraft} />
+
       <Section title="Port yang terdeteksi" note="Dibaca dari Windows (WMI). SDI hanya muncul bila driver kartu capture/playout melaporkannya sebagai monitor.">
         {!isElectron ? (
           <p className="text-[11px]" style={{ color: C.dim }}>Tersedia di aplikasi desktop.</p>
@@ -934,5 +936,41 @@ function PerformanceTab({ draft, setDraft, saved }: {
         )}
       </p>
     </>
+  )
+}
+
+const PROPS_OUTPUTS: { id: PropsOutput; label: string; soon?: boolean }[] = [
+  { id: 'display1', label: 'Display 1' },
+  { id: 'display2', label: 'Display 2' },
+  { id: 'stage',    label: 'Stage', soon: true },
+  { id: 'browser',  label: 'Browser Source', soon: true },
+]
+
+/** Settings → Output → Props: Mode ATEM + which outputs show props */
+function PropsOutputSection({ draft, setDraft }: { draft: AppSettings; setDraft: React.Dispatch<React.SetStateAction<AppSettings>> }) {
+  const p = draft.props
+  const set = (patch: Partial<AppSettings['props']>) => setDraft(d => ({ ...d, props: { ...d.props, ...patch } }))
+  return (
+    <Section title="Props (logo, teks, lower third)"
+      note="Props tampil di atas slide. Nyalakan Mode ATEM bila logo dipasang lewat ATEM: output yang chroma key-nya aktif tidak menampilkan props.">
+      <Toggle on={p.atemMode} onChange={v => set({ atemMode: v })} label="Mode ATEM — logo / props ditangani ATEM" />
+      <div className="text-[11px] font-semibold" style={{ color: '#e2e8f0' }}>Tampilkan Props di:</div>
+      <div className="space-y-1.5">
+        {PROPS_OUTPUTS.map(o => {
+          const atemOff = p.on[o.id] && !o.soon && !propsShownOn(draft, o.id)
+          return (
+            <div key={o.id} className="flex items-center gap-2">
+              <Toggle on={p.on[o.id]} onChange={v => set({ on: { ...p.on, [o.id]: v } })} label={o.label} />
+              {o.soon && <span className="text-[10px]" style={{ color: C.dim }}>belum tersedia — berlaku saat output ini ada</span>}
+              {atemOff && (
+                <span className="text-[10px]" style={{ color: '#fbbf24' }}>
+                  mati — Mode ATEM (chroma {chromaColor(draft.output[o.id as 'display1' | 'display2']) === '#00FF00' ? 'hijau' : 'biru'} aktif)
+                </span>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </Section>
   )
 }

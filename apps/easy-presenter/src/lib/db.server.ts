@@ -53,6 +53,17 @@ function migrate(db: Database.Database) {
     rows        TEXT NOT NULL,               -- JSON [{ zh, py, id }]
     UNIQUE(song_id, slide_order)
   )`)
+  // Props library (logo / text / lower third over the slide) — src/lib/props.ts
+  db.exec(`CREATE TABLE IF NOT EXISTS presenter_props (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL,                -- image | text | lowerThird
+    is_logo    INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    data       TEXT,                         -- JSON PropDef fields (position, size, fade, text, …)
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  )`)
 }
 
 export function getPresenterDb(): DbInstance {

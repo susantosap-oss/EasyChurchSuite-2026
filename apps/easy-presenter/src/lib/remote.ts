@@ -38,6 +38,8 @@ export interface RemoteSnapshot {
   props: { id: string; name: string; on: boolean; logo: boolean }[]
   /** Operator: Clear per layer (text = same as isClear) */
   clear: { text: boolean; bg: boolean }
+  /** Operator: arrangements of the selected song (null when it is not a song); activeId null = Default */
+  arrangement: { list: { id: string; name: string }[]; activeId: string | null } | null
 }
 
 /**
@@ -87,6 +89,8 @@ export type RemoteCommand =
   | { type: 'prop'; id: string; on: boolean }
   | { type: 'logo' }
   | { type: 'clearLayer'; layer: 'all' | 'text' | 'bg' | 'props' }
+  /** Operator: song arrangement of the selected item (null = Default order) */
+  | { type: 'arrangement'; id: string | null }
 
 export const ITEM_KIND: Record<ItemType, string> = {
   song: 'Lagu', scripture: 'Alkitab', announcement: 'Pengumuman', media: 'Media',

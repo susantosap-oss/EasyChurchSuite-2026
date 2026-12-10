@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { playSlides } from '@/lib/arrangement'
 import type { ServiceItem, Slide } from './types'
 
 interface Props {
@@ -23,7 +24,8 @@ export function StatusBar({ item, slide, liveSlideId, isLive, remotes, onOpenRem
     return () => clearInterval(t)
   }, [])
 
-  const slideIndex = item.slides.findIndex(s => s.id === slide.id) + 1
+  const played     = playSlides(item)
+  const slideIndex = played.findIndex(s => s.id === slide.id) + 1
 
   return (
     <div
@@ -38,7 +40,7 @@ export function StatusBar({ item, slide, liveSlideId, isLive, remotes, onOpenRem
           <span>·</span>
           <span>{slide.label}</span>
           <span>·</span>
-          <span>Slide {slideIndex} / {item.slides.length}</span>
+          <span>Slide {slideIndex} / {played.length}</span>
         </>
       ) : (
         <span>Urutan Ibadah kosong</span>

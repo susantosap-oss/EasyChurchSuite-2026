@@ -18,7 +18,9 @@ import { applyAppDefaults, applySettingsChange, defaultTextStyle, chromaColor, c
 import { SettingsModal } from './settings/SettingsModal'
 import { switchWall } from '@/lib/matrix'
 import { openOutputChannel, type OutputMessage, type OutputState, type RunningText } from '@/lib/outputBus'
-import type { ServiceItem, SlideBackground, TextStyle, Slide, ImageFill } from './types'
+import type { ServiceItem, SlideBackground, TextStyle, Slide, ImageFill, SongArrangement } from './types'
+import { songRefOf, saveSongArrangements, SONG_ARRANGEMENTS_SAVED, type SongArrangementsSavedDetail } from './shared/songSettings'
+import { ArrangementModal } from './center/ArrangementModal'
 import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, resolveTextStyle, pickedBackground, withUniqueSlideIds, songIdOf, resolveImageFill } from './types'
 import { AddSongModal, SONG_EDITED, type EditableSong } from './left/AddSongModal'
 import type { SceneRef } from './left/SaveSceneModal'
@@ -30,6 +32,7 @@ import type { MediaFile } from './left/MediaLibrary'
 import { useUiScale } from '@/hooks/useUiScale'
 import { useProps } from './right/useProps'
 import { PropsPanel } from './right/PropsPanel'
+import { playSlides, findPlayedSlide, sourceSlideId, remapSlideId } from '@/lib/arrangement'
 
 // Shown while the Urutan Ibadah is empty; never part of `items`, so edits to it are no-ops
 const EMPTY_ITEM: ServiceItem = {
@@ -40,6 +43,9 @@ const EMPTY_ITEM: ServiceItem = {
 }
 
 /** A verse put on air from a search box; version lets Prev / Next step to the neighbouring verse */
+/** First slide an item plays (a song's arrangement may start with another group) */
+const firstSlideId = (item: ServiceItem): string => playSlides(item)[0]?.id ?? ''
+
 /** Service items opened from the Speaker remote: "spk_<media file>" */
 const DECK_PREFIX = 'spk_'
 /** Service items opened from the Operator remote's Media tab: "lib_<media file>" */
@@ -123,9 +129,12 @@ export function UnifiedLayout() {
 
   const activeItem  = items.find(i => i.id === activeItemId) ?? items[0] ?? EMPTY_ITEM
   const isEmpty     = activeItem === EMPTY_ITEM
-  const activeSlide = activeItem.slides.find(s => s.id === activeSlideId) ?? activeItem.slides[0]!
-  const liveSlide   = items.flatMap(i => i.slides).find(s => s.id === liveSlideId) ?? null
-  const liveItem    = items.find(i => i.slides.some(s => s.id === liveSlideId)) ?? null
+  // Slides in played order (song arrangement); a repeated slide has its own id per appearance
+  const activePlay  = playSlides(activeItem)
+  const activeSlide = activePlay.find(s => s.id === activeSlideId) ?? activePlay[0]!
+  const livePlayed  = findPlayedSlide(items, liveSlideId)
+  const liveSlide   = livePlayed?.slide ?? null
+  const liveItem    = livePlayed?.item ?? null
 
   const baseLiveSlide = isLive && !isBlank ? (liveSlide ?? activeSlide) : null
   const liveIsScripture = quickSlide != null || (liveItem ?? activeItem).type === 'scripture'
@@ -312,7 +321,7 @@ ${name}` }],
     if (!res.ok || !data.id) throw new Error(data.error ?? 'Gagal membuat scene')
     setItems([first])
     setActiveItemId(first.id)
-    setActiveSlideId(first.slides[0]!.id)
+    setActiveSlideId(firstSlideId(first))
     setLiveSlideId(null)
     setIsLive(false)
     setQuickSlide(null)
@@ -354,7 +363,7 @@ ${name}` }],
   const handleNext = () => {
     if (stepQuickVerse(1)) return
     setQuickSlide(null)
-    const slides = activeItem.slides
+    const slides = activePlay
     const idx = slides.findIndex(s => s.id === activeSlideId)
     const next = slides[idx + 1]
     if (next) {
@@ -365,8 +374,8 @@ ${name}` }],
       const nextItem = items[itemIdx + 1]
       if (nextItem) {
         setActiveItemId(nextItem.id)
-        setActiveSlideId(nextItem.slides[0]!.id)
-        if (isLive) setLiveSlideId(nextItem.slides[0]!.id)
+        setActiveSlideId(firstSlideId(nextItem))
+        if (isLive) setLiveSlideId(firstSlideId(nextItem))
       }
     }
   }
@@ -374,7 +383,7 @@ ${name}` }],
   const handlePrev = () => {
     if (stepQuickVerse(-1)) return
     setQuickSlide(null)
-    const slides = activeItem.slides
+    const slides = activePlay
     const idx = slides.findIndex(s => s.id === activeSlideId)
     const prev = slides[idx - 1]
     if (prev) {
@@ -426,6 +435,19 @@ ${name}` }],
   const updateItem = (patch: Partial<ServiceItem>) =>
     setItems(prev => prev.map(i => i.id === activeItemId ? { ...i, ...patch } : i))
 
+  /**
+   * Switch a song's arrangement (and optionally its list of arrangements). The selected / live slide
+   * stays on the same lyric when it still plays, so switching on air does not jump the output.
+   */
+  const setItemArrangement = (itemId: string, patch: Pick<ServiceItem, 'arrangementId'> & Partial<Pick<ServiceItem, 'arrangements' | 'defaultArrangementId'>>) => {
+    const old = items.find(i => i.id === itemId)
+    if (!old) return
+    const updated: ServiceItem = { ...old, ...patch }
+    setItems(prev => prev.map(i => (i.id === itemId ? updated : i)))
+    if (activeItemId === itemId || activeItem.id === itemId) setActiveSlideId(cur => remapSlideId(updated, cur))
+    if (liveItem?.id === itemId) setLiveSlideId(cur => (cur ? remapSlideId(updated, cur) : cur))
+  }
+
   // anim = null → group follows the item's default animation again
   const updateGroupAnimation = (group: string, anim: TextAnimation | null) =>
     setItems(prev => prev.map(i => {
@@ -439,13 +461,28 @@ ${name}` }],
   const updateSlide = (slideId: string, updates: Partial<typeof activeItem.slides[0]>) =>
     setItems(prev => prev.map(item => ({
       ...item,
-      slides: item.slides.map(s => s.id === slideId ? { ...s, ...updates } : s),
+      // A repeated slide (arrangement) edits the slide it comes from — every appearance follows
+      slides: item.slides.map(s => s.id === sourceSlideId(slideId) ? { ...s, ...updates } : s),
     })))
 
   // ── Song text edits (Edit Lagu from the Library, the Urutan Ibadah or the slide grid) ──
   const itemsRef = useRef(items)
   itemsRef.current = items
   const [songEditItemId, setSongEditItemId] = useState<string | null>(null)
+  const [arrEditItemId, setArrEditItemId]   = useState<string | null>(null)
+  const arrEditItem = arrEditItemId ? items.find(i => i.id === arrEditItemId) ?? null : null
+
+  /**
+   * Arrangement editor saved: the song in the library (when it is there), every copy of the song in
+   * the service gets the new list; the edited item keeps / switches its pick.
+   */
+  const saveArrangements = async (item: ServiceItem, list: SongArrangement[], defaultId: string | undefined, use: string | undefined) => {
+    // Library song: the SONG_ARRANGEMENTS_SAVED listener updates the other copies in the service
+    const ref = songRefOf(item)
+    if (ref) await saveSongArrangements(ref, list, defaultId)
+    const keep = (i: ServiceItem) => (i.arrangementId && list.some(a => a.id === i.arrangementId) ? i.arrangementId : undefined)
+    setItemArrangement(item.id, { arrangements: list, defaultArrangementId: defaultId, arrangementId: use ?? keep(item) })
+  }
 
   /**
    * New lyrics for every copy of the song in the service (or only `onlyItemId` for a song that is not
@@ -468,10 +505,11 @@ ${name}` }],
       return { ...item, title: edited.title, subtitle: edited.artist, slides }
     })
     if (!next.some((item, i) => item !== prev[i])) return
-    const exists   = (id: string | null) => !!id && next.some(i => i.slides.some(s => s.id === id))
+    const exists   = (id: string | null) => !!id && next.some(i => playSlides(i).some(s => s.id === id))
     const fallback = (id: string | null) => {
-      const before = prev.find(i => i.slides.some(s => s.id === id))
-      return next.find(i => i.id === before?.id)?.slides.at(-1)?.id ?? null
+      const before = findPlayedSlide(prev, id)?.item
+      const after  = next.find(i => i.id === before?.id)
+      return after ? playSlides(after).at(-1)?.id ?? null : null
     }
     itemsRef.current = next
     setItems(next)
@@ -485,6 +523,22 @@ ${name}` }],
     const onEdited = (e: Event) => applySongEditRef.current((e as CustomEvent<EditableSong>).detail)
     window.addEventListener(SONG_EDITED, onEdited)
     return () => window.removeEventListener(SONG_EDITED, onEdited)
+  }, [])
+
+  // Arrangements edited from the Pustaka: copies of that song in the service get the new list
+  const onArrangementsSavedRef = useRef((_d: SongArrangementsSavedDetail) => {})
+  onArrangementsSavedRef.current = d => {
+    for (const item of items) {
+      const r = songRefOf(item)
+      if (!r || r.id !== d.songId || r.zh !== d.zh) continue
+      const keep = item.arrangementId && d.arrangements.some(a => a.id === item.arrangementId) ? item.arrangementId : undefined
+      setItemArrangement(item.id, { arrangements: d.arrangements, defaultArrangementId: d.defaultArrangementId, arrangementId: keep })
+    }
+  }
+  useEffect(() => {
+    const on = (e: Event) => onArrangementsSavedRef.current((e as CustomEvent<SongArrangementsSavedDetail>).detail)
+    window.addEventListener(SONG_ARRANGEMENTS_SAVED, on)
+    return () => window.removeEventListener(SONG_ARRANGEMENTS_SAVED, on)
   }, [])
 
   const songEditItem = songEditItemId ? items.find(i => i.id === songEditItemId) ?? null : null
@@ -514,7 +568,7 @@ ${name}` }],
     const item = withUniqueSlideIds(hasSavedSettings ? raw : applyAppDefaults(raw, appSettings), items)
     setItems(prev => [...prev, item])
     setActiveItemId(item.id)
-    setActiveSlideId(item.slides[0]!.id)
+    setActiveSlideId(firstSlideId(item))
   }
 
   const makeMediaItem = (file: MediaFile, newId = `media_${Date.now()}`): ServiceItem => {
@@ -604,8 +658,8 @@ ${name}` }],
     const item = items.find(i => i.id === itemId)
     if (!item) return
     setActiveItemId(itemId)
-    setActiveSlideId(item.slides[0]!.id)
-    setLiveSlideId(item.slides[0]!.id)
+    setActiveSlideId(firstSlideId(item))
+    setLiveSlideId(firstSlideId(item))
     setIsLive(true)
     setIsBlank(false)
     setQuickSlide(null)
@@ -619,7 +673,7 @@ ${name}` }],
     if (id === activeItem.id) {
       const next = newItems[Math.min(idx, newItems.length - 1)]
       setActiveItemId(next?.id ?? '')
-      setActiveSlideId(next?.slides[0]?.id ?? '')
+      setActiveSlideId(next ? firstSlideId(next) : '')
     }
     // Removing what is on air takes it off air
     if (id === liveItem?.id || (id === '__quick__' && quickSlide)) {
@@ -658,7 +712,7 @@ ${name}` }],
     setItems(normalized)
     const first = normalized[0] ?? loadedItems[0]!
     setActiveItemId(first.id)
-    setActiveSlideId(first.slides[0]?.id ?? '')
+    setActiveSlideId(firstSlideId(first))
     setLiveSlideId(null)
     setIsLive(false)
     setQuickSlide(null)
@@ -673,10 +727,11 @@ ${name}` }],
     if (quickSlide || isEmpty) return null
     if (!isLive) return { label: activeSlide.label, text: scriptureText(activeItem.type, activeSlide) || activeItem.title }
     const base = liveItem ?? activeItem
-    const idx  = base.slides.findIndex(s => s.id === liveSlideId)
-    const nextInItem = base.slides[idx + 1]
+    const basePlay   = playSlides(base)
+    const idx  = basePlay.findIndex(s => s.id === liveSlideId)
+    const nextInItem = basePlay[idx + 1]
     const nextItem   = nextInItem ? base : items[items.findIndex(i => i.id === base.id) + 1]
-    const slide      = nextInItem ?? nextItem?.slides[0]
+    const slide      = nextInItem ?? (nextItem ? playSlides(nextItem)[0] : undefined)
     return slide && nextItem ? { label: slide.label || nextItem.title, text: scriptureText(nextItem.type, slide) || nextItem.title } : null
   })()
 
@@ -695,7 +750,7 @@ ${name}` }],
     activeItemId: isEmpty ? '' : activeItem.id,
     activeTitle: activeItem.title,
     liveItemId: liveItem?.id ?? null,
-    slides: isEmpty ? [] : activeItem.slides.map(s => ({ id: s.id, label: s.label, text: s.text, image: s.image })),
+    slides: isEmpty ? [] : activePlay.map(s => ({ id: s.id, label: s.label, text: s.text, image: s.image })),
     activeSlideId: activeSlide.id,
     liveSlideId,
     runningText: runningText?.text ?? null,
@@ -716,6 +771,10 @@ ${name}` }],
     },
     props: propsApi.props.map(p => ({ id: p.id, name: p.name, on: activePropIds.includes(p.id), logo: p.isLogo })),
     clear: { text: isClearText, bg: isClearBg },
+    arrangement: isEmpty || activeItem.type !== 'song' ? null : {
+      list: (activeItem.arrangements ?? []).map(a => ({ id: a.id, name: a.name })),
+      activeId: activeItem.arrangementId && activeItem.arrangements?.some(a => a.id === activeItem.arrangementId) ? activeItem.arrangementId : null,
+    },
   }
   const remoteJson = JSON.stringify(remoteSnapshot)
   useEffect(() => { window.electronAPI?.remoteSendState?.(remoteJson) }, [remoteJson])
@@ -739,7 +798,7 @@ ${name}` }],
         break
       case 'selectItem': {
         const item = items.find(i => i.id === cmd.id)
-        if (item) { setActiveItemId(item.id); setActiveSlideId(item.slides[0]?.id ?? '') }
+        if (item) { setActiveItemId(item.id); setActiveSlideId(firstSlideId(item)) }
         break
       }
       case 'moveItem': {
@@ -775,7 +834,7 @@ ${name}` }],
         break
       case 'liveSlide': {
         const item = items.find(i => i.id === cmd.itemId)
-        if (item?.slides.some(s => s.id === cmd.slideId)) { setActiveItemId(item.id); handleGoLiveSlide(cmd.slideId) }
+        if (item && playSlides(item).some(s => s.id === cmd.slideId)) { setActiveItemId(item.id); handleGoLiveSlide(cmd.slideId) }
         break
       }
       case 'textAnim': {
@@ -793,16 +852,22 @@ ${name}` }],
         if (cmd.id === null || activeItem.bgPlaylist?.some(e => e.id === cmd.id)) updateItem({ activeBgId: cmd.id ?? undefined })
         break
       }
+      case 'arrangement': {
+        // Same as the Urutan dropdown in the item header
+        if (isEmpty || activeItem.type !== 'song') break
+        if (cmd.id === null || activeItem.arrangements?.some(a => a.id === cmd.id)) setItemArrangement(activeItem.id, { arrangementId: cmd.id ?? undefined })
+        break
+      }
     }
   }
   useEffect(() => window.electronAPI?.onRemoteCommand?.(cmd => remoteCommand.current(cmd as RemoteCommand)), [])
   useEffect(() => window.electronAPI?.onRemoteClients?.(setRemoteClients), [])
 
   const editingSlide = editSlideId
-    ? items.flatMap(i => i.slides).find(s => s.id === editSlideId) ?? null
+    ? items.flatMap(i => i.slides).find(s => s.id === sourceSlideId(editSlideId)) ?? null
     : null
   const editingItem = editSlideId
-    ? items.find(i => i.slides.some(s => s.id === editSlideId)) ?? activeItem
+    ? items.find(i => i.slides.some(s => s.id === sourceSlideId(editSlideId))) ?? activeItem
     : activeItem
 
   return (
@@ -848,11 +913,13 @@ ${name}` }],
           onSelectItem={id => {
             setActiveItemId(id)
             const item = items.find(i => i.id === id)
-            if (item) setActiveSlideId(item.slides[0]!.id)
+            if (item) setActiveSlideId(firstSlideId(item))
           }}
           onDeleteItem={handleDeleteItem}
           onMoveItem={handleMoveItem}
           onEditSong={setSongEditItemId}
+          onSetArrangement={(id, arrangementId) => setItemArrangement(id, { arrangementId })}
+          onEditArrangements={setArrEditItemId}
           onAddScripture={handleAddScripture}
           onAddSong={handleAddSong}
           onAddMedia={handleAddMedia}
@@ -898,6 +965,8 @@ ${name}` }],
           onMediaControl={updateMediaControl}
           onSaveDefaultBackground={saveDefaultBackground}
           defaultImageFill={appSettings.presentation.imageFill}
+          onSetArrangement={arrangementId => setItemArrangement(activeItem.id, { arrangementId })}
+          onEditArrangements={() => setArrEditItemId(activeItem.id)}
         />
         )}
 
@@ -1008,6 +1077,20 @@ ${name}` }],
           // Library songs reach every copy through SONG_EDITED; a service-only song changes just this item
           onSaved={edited => { if (edited.id == null) applySongEdit(edited, songEditItem.id) }}
           onClose={() => setSongEditItemId(null)}
+        />
+      )}
+
+      {arrEditItem && (
+        <ArrangementModal
+          title={arrEditItem.title}
+          slides={arrEditItem.slides}
+          arrangements={arrEditItem.arrangements ?? []}
+          defaultId={arrEditItem.defaultArrangementId}
+          initialId={arrEditItem.arrangementId}
+          savesToSong={!!songRefOf(arrEditItem)}
+          canUse
+          onSave={(list, defaultId, use) => saveArrangements(arrEditItem, list, defaultId, use)}
+          onClose={() => setArrEditItemId(null)}
         />
       )}
     </div>

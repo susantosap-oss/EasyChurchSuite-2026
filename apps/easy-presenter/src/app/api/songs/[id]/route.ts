@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getPresenterDb } from '@/lib/db.server'
 import { invalidateSpellDict } from '@/lib/spell/spell.server'
 import { replaceWord } from '@/lib/spell/text'
+import { writeSongSettings, type SettingsBody } from '@/lib/songSettings.server'
 
 type SongEdit = { title?: string; artist?: string; slides?: Array<{ label: string; lyrics: string }> }
 
 /**
- * { settings: SongSettings } → save presenter defaults for a song;
+ * { settings: SongSettings } → save presenter defaults for a song (its arrangements are kept);
+ * { arrangements: { list, defaultId } } → save the song's arrangements only;
  * { title, artist, slides }  → replace the song's title, artist and all its slides (Edit Lagu)
  */
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
@@ -15,14 +17,12 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const id = parseInt(params.id, 10)
     if (isNaN(id)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 })
 
-    const body = await req.json() as { settings?: unknown } & SongEdit
+    const body = await req.json() as SettingsBody & SongEdit
     if (Array.isArray(body.slides)) return editSong(db, id, body)
 
-    const { settings } = body
-    const result = db.prepare(
-      `UPDATE songs SET settings = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`
-    ).run(settings == null ? null : JSON.stringify(settings), id)
-    if (result.changes === 0) return NextResponse.json({ error: 'Song not found' }, { status: 404 })
+    // Older callers sent { settings: null } to clear — still means "no presenter defaults"
+    const ok = writeSongSettings(db, 'songs', id, 'settings' in body || 'arrangements' in body ? body : { settings: null })
+    if (ok === false) return NextResponse.json({ error: 'Song not found' }, { status: 404 })
 
     return NextResponse.json({ success: true })
   } catch (err) {

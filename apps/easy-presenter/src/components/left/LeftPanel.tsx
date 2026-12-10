@@ -23,6 +23,8 @@ interface Props {
   onMoveItem: (id: string, to: number) => void
   /** Edit a song item's lyrics (also saved to the library when it came from there) */
   onEditSong: (id: string) => void
+  onSetArrangement: (id: string, arrangementId: string | undefined) => void
+  onEditArrangements: (id: string) => void
   onAddScripture: (payload: ScriptureAddPayload) => void
   onAddSong: (item: ServiceItem, hasSavedSettings?: boolean) => void
   onAddMedia: (file: MediaFile) => void
@@ -36,7 +38,7 @@ interface Props {
 
 export function LeftPanel({
   service, activeItemId, liveItemId,
-  onSelectItem, onDeleteItem, onMoveItem, onEditSong, onAddScripture, onAddSong, onAddMedia,
+  onSelectItem, onDeleteItem, onMoveItem, onEditSong, onSetArrangement, onEditArrangements, onAddScripture, onAddSong, onAddMedia,
   onQuickLaunch, scriptureFollow, onLoadScene, currentScene, onSceneSaved,
 }: Props) {
   const [libTab, setLibTab]       = useState<LibTab>('songs')
@@ -84,6 +86,8 @@ export function LeftPanel({
             onDelete={onDeleteItem}
             onMove={onMoveItem}
             onEditSong={onEditSong}
+            onSetArrangement={onSetArrangement}
+            onEditArrangements={onEditArrangements}
           />
         </div>
 

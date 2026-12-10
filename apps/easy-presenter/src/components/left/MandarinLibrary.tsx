@@ -2,10 +2,15 @@
 
 import { useEffect, useMemo, useState, useDeferredValue } from 'react'
 import type { ServiceItem, SongSettings } from '../types'
+import { hasLookSettings } from '../types'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE, DEFAULT_MANDARIN_LINES } from '../types'
-import { applySongSettings, SONG_SETTINGS_SAVED, type SongSettingsSavedDetail } from '../shared/songSettings'
+import {
+  applySongSettings, SONG_SETTINGS_SAVED, SONG_ARRANGEMENTS_SAVED, mergeSavedSettings, withArrangements,
+  saveSongArrangements, type SongSettingsSavedDetail, type SongArrangementsSavedDetail,
+} from '../shared/songSettings'
 import { zhSlideText, zhSearchText, zhQueryParts, type ZhRow } from '@/lib/mandarin'
 import { ImportMandarinModal } from './ImportMandarinModal'
+import { ArrangementModal } from '../center/ArrangementModal'
 
 interface ZhSong {
   id: number
@@ -24,6 +29,7 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
   const [q, setQ]             = useState('')
   const [showImport, setShowImport] = useState(false)
   const [confirmId, setConfirmId]   = useState<number | null>(null)
+  const [arrSong, setArrSong] = useState<ZhSong | null>(null)
 
   const fetchSongs = async () => {
     try {
@@ -39,10 +45,18 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
   useEffect(() => {
     const onSaved = (e: Event) => {
       const { songId, zh, settings } = (e as CustomEvent<SongSettingsSavedDetail>).detail
-      if (zh) setSongs(prev => prev.map(s => (s.id === songId ? { ...s, settings } : s)))
+      if (zh) setSongs(prev => prev.map(s => (s.id === songId ? { ...s, settings: mergeSavedSettings(s.settings, settings) } : s)))
+    }
+    const onArr = (e: Event) => {
+      const d = (e as CustomEvent<SongArrangementsSavedDetail>).detail
+      if (d.zh) setSongs(prev => prev.map(s => (s.id === d.songId ? { ...s, settings: withArrangements(s.settings, d) } : s)))
     }
     window.addEventListener(SONG_SETTINGS_SAVED, onSaved)
-    return () => window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
+    window.addEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
+    return () => {
+      window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
+      window.removeEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
+    }
   }, [])
 
   // Search: title, 汉字, pinyin (with or without tones) or the Indonesian translation
@@ -69,7 +83,7 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
     const withSettings = applySongSettings(item, song.settings)
     // Saved settings from before keep the 3-line layout on
     if (!withSettings.textStyle.mandarin) withSettings.textStyle = { ...withSettings.textStyle, mandarin: { ...DEFAULT_MANDARIN_LINES } }
-    onAdd(withSettings, !!song.settings)
+    onAdd(withSettings, hasLookSettings(song.settings))
   }
 
   const remove = async (id: number) => {
@@ -129,6 +143,8 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
                 <button onClick={() => addToService(song)} className="text-[9px] px-2 py-0.5 rounded"
                   style={{ background: '#1d4ed8', color: 'white' }}>+ Ibadah</button>
+                <button onClick={() => setArrSong(song)} className="text-[9px] px-1.5 py-0.5 rounded"
+                  style={{ background: '#1e2535', color: '#93c5fd' }} title="Atur arrangement (urutan bagian lagu)">♫</button>
                 <button onClick={() => setConfirmId(song.id)} className="text-[9px] px-1.5 py-0.5 rounded"
                   style={{ background: '#3b1515', color: '#fca5a5' }} title="Hapus lagu">🗑</button>
               </div>
@@ -139,6 +155,17 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
 
       {showImport && (
         <ImportMandarinModal existingTitles={titles} onClose={() => setShowImport(false)} onImported={fetchSongs} />
+      )}
+      {arrSong && (
+        <ArrangementModal
+          title={arrSong.title}
+          slides={arrSong.slides.map((s, i) => ({ id: String(i), label: s.label, text: '' }))}
+          arrangements={arrSong.settings?.arrangements ?? []}
+          defaultId={arrSong.settings?.defaultArrangementId}
+          savesToSong
+          onSave={(list, defaultId) => saveSongArrangements({ id: arrSong.id, zh: true }, list, defaultId)}
+          onClose={() => setArrSong(null)}
+        />
       )}
     </>
   )

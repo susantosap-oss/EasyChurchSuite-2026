@@ -13,6 +13,7 @@ import { TextAnimationPanel } from './TextAnimationPanel'
 import { MediaRemote } from './MediaRemote'
 import { FontDropdown } from '../shared/FontDropdown'
 import { FontSizeControl } from '../shared/FontSizeControl'
+import { playOrder, nextGroupStart, groupKind, JUMP_KEYS } from '@/lib/arrangement'
 
 interface Props {
   item: ServiceItem
@@ -40,6 +41,9 @@ interface Props {
   onSaveDefaultBackground: (kind: 'song' | 'scripture', bg: SlideBackground) => Promise<void>
   /** Settings default for the sides of 4:3 presentation pages */
   defaultImageFill: ImageFill
+  /** Songs: pick an arrangement (undefined = Default) / open the arrangement editor */
+  onSetArrangement: (id: string | undefined) => void
+  onEditArrangements: () => void
 }
 
 /** Width / height of a picture (null until loaded / when it fails) */
@@ -66,7 +70,7 @@ const TYPE_BADGE: Record<string, { label: string; color: string }> = {
 export function CenterPanel({
   item, activeSlideId, liveSlideId, isLive,
   onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, clearLayers, onEditSlide, onEditSong, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
-  mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground, defaultImageFill,
+  mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground, defaultImageFill, onSetArrangement, onEditArrangements,
 }: Props) {
   const badge        = TYPE_BADGE[item.type] ?? TYPE_BADGE.announcement!
   const hasOverrides = item.slides.some(s => s.backgroundOverride || s.textStyleOverride)
@@ -81,9 +85,11 @@ export function CenterPanel({
   const isSong       = item.type === 'song'
 
   // Whether THIS item is currently on live output
-  const isSongLive  = isLive && item.slides.some(s => s.id === liveSlideId)
+  // Played order — a song's arrangement may repeat groups (each appearance has its own slide id)
+  const play        = playOrder(item)
+  const isSongLive  = isLive && play.slides.some(s => s.id === liveSlideId)
   const isScripture = item.type === 'scripture'
-  const activeSlide = item.slides.find(s => s.id === activeSlideId) ?? item.slides[0] ?? null
+  const activeSlide = play.slides.find(s => s.id === activeSlideId) ?? play.slides[0] ?? null
 
   // Scripture monitor: auto-shrink font so text always fits without clipping
   const monitorAreaRef = useRef<HTMLDivElement>(null)
@@ -149,7 +155,7 @@ export function CenterPanel({
   // Keyboard shortcuts — all non-media items
   useEffect(() => {
     if (isMedia) return
-    const slides  = item.slides
+    const slides  = playOrder(item).slides
     const handler = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName ?? ''
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return
@@ -161,6 +167,16 @@ export function CenterPanel({
 
       if (e.ctrlKey || e.altKey || e.metaKey) return
       if ((e.target as HTMLElement | null)?.isContentEditable) return
+
+      // Songs: V / C / B / P — jump to the next Verse / Chorus / Bridge / Pre-Chorus (no Shift, no repeat)
+      const kind = isSong && !e.shiftKey ? JUMP_KEYS[e.code] : undefined
+      if (kind) {
+        e.preventDefault()
+        if (e.repeat) return
+        const target = nextGroupStart(item, activeSlideId, l => groupKind(l) === kind)
+        if (target) (isSongLive ? onGoLiveSlide : onSelectSlide)(target)
+        return
+      }
 
       // ← / → and the left-hand A / D (physical keys, so Caps Lock doesn't matter): -1 prev, +1 next.
       // A/D ignore key auto-repeat so holding the key can't race through the song.
@@ -209,7 +225,7 @@ export function CenterPanel({
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMedia, isSong, isScripture, isDeck, activeSlideId, isSongLive, item.slides, onGoLiveSlide, onSelectSlide, onClearLive, item.bgPlaylist, item.activeBgId, onUpdateItem])
+  }, [isMedia, isSong, isScripture, isDeck, activeSlideId, isSongLive, item, onGoLiveSlide, onSelectSlide, onClearLive, item.bgPlaylist, item.activeBgId, onUpdateItem])
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden min-w-0" style={{ background: '#0f1117' }}>
@@ -225,6 +241,22 @@ export function CenterPanel({
           <span className="text-xs flex-shrink-0" style={{ color: '#475569' }}>— {item.subtitle}</span>
         )}
         <div className="flex-1" />
+        {isSong && (
+          <select
+            value={item.arrangementId && item.arrangements?.some(a => a.id === item.arrangementId) ? item.arrangementId : ''}
+            onChange={e => {
+              if (e.target.value === '__edit__') { onEditArrangements(); return }
+              onSetArrangement(e.target.value || undefined)
+            }}
+            title="Arrangement: urutan bagian lagu (Verse, Chorus, Bridge…) untuk ibadah ini"
+            className="text-xs px-1.5 py-1 rounded flex-shrink-0 max-w-[160px]"
+            style={{ background: item.arrangementId ? '#1e3a5f' : '#1e2535', color: item.arrangementId ? '#93c5fd' : '#94a3b8', border: '1px solid #2a3347' }}
+          >
+            <option value="">Urutan: Default</option>
+            {(item.arrangements ?? []).map(a => <option key={a.id} value={a.id}>Urutan: {a.name}</option>)}
+            <option value="__edit__">✎ Atur arrangement…</option>
+          </select>
+        )}
         {isSong && (
           <button
             onClick={handleSaveSong}
@@ -254,7 +286,7 @@ export function CenterPanel({
         )}
         {!isMedia && (
           <span className="text-xs flex-shrink-0" style={{ color: '#374151' }}>
-            {item.slides.length} slide{item.slides.length !== 1 ? 's' : ''}
+            {play.slides.length} slide{play.slides.length !== 1 ? 's' : ''}
           </span>
         )}
 
@@ -513,7 +545,9 @@ export function CenterPanel({
           {/* ── SLIDE GRID — 50 (presentation decks: full height) ── */}
           <div className="overflow-hidden min-h-0" style={{ flex: '50 1 0', minHeight: 180 }}>
             <SlideGrid
-              slides={item.slides}
+              slides={play.slides}
+              playMeta={play.meta}
+              groupStarts={isSong ? play.starts : undefined}
               activeSlideId={activeSlideId}
               liveSlideId={liveSlideId}
               background={deckGridBg}

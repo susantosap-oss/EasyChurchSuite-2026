@@ -51,6 +51,9 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .it.pic{display:flex;align-items:center;gap:10px}
 .it.pic img{width:96px;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:6px;flex-shrink:0}
 .empty{color:#64748b;text-align:center;padding:24px 8px;font-size:14px}
+.arr{display:flex;gap:6px;flex-wrap:wrap;margin:0 2px 10px;align-items:center}.arr small{font-size:11px;font-weight:700;color:#64748b;margin-right:2px}
+.arr button{padding:8px 12px;border-radius:999px;background:#0f172a;border:1px solid #1e3a8a;color:#93c5fd;font-size:13px;font-weight:600;white-space:nowrap}
+.arr button.on{background:#2563eb;border-color:#60a5fa;color:#fff}
 .lh{font-size:12px;font-weight:700;color:#94a3b8;margin:2px 2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* speaker */
 .mon{margin:10px 12px 0}
@@ -195,6 +198,17 @@ function renderOperator() {
   if (tab === 'slides') {
     if (!S.slides.length) { list.appendChild(el('div', 'empty', 'Belum ada item dipilih')); return }
     list.appendChild(el('div', 'lh', S.activeTitle));
+    // Song arrangement: tap to switch the order of the selected song
+    if (S.arrangement && S.arrangement.list.length) {
+      var ar = el('div', 'arr');
+      ar.appendChild(el('small', null, 'URUTAN'));
+      [{ id: null, name: 'Default' }].concat(S.arrangement.list).forEach(function (a) {
+        var b = el('button', a.id === S.arrangement.activeId ? 'on' : '', a.name);
+        b.onclick = function () { send({ type: 'arrangement', id: a.id }) };
+        ar.appendChild(b);
+      });
+      list.appendChild(ar);
+    }
     S.slides.forEach(function (sl, i) {
       var b = el('button', 'it' + (sl.id === S.liveSlideId && S.isLive ? ' lv' : sl.id === S.activeSlideId ? ' act' : ''));
       if (sl.image) {

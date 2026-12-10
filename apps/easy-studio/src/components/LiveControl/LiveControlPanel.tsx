@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { LowerThirdMovedNotice } from '../LowerThirds/LowerThirdMovedNotice'
 
 export function LiveControlPanel() {
   const [isLive, setIsLive] = useState(false)
@@ -64,23 +65,8 @@ export function LiveControlPanel() {
           </button>
         </div>
 
-        {/* Send to overlay */}
-        <div className="border border-surface-border rounded-xl p-4">
-          <div className="text-xs text-slate-500 uppercase tracking-wider mb-3">Quick Lower Third</div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              placeholder="Name / Title..."
-              className="flex-1 px-3 py-2 bg-surface-dark border border-surface-border rounded-lg text-sm text-white placeholder-slate-600 focus:outline-none focus:border-studio-blue"
-            />
-            <button className="px-4 py-2 bg-studio-blue hover:bg-blue-500 text-white text-sm rounded-lg transition-colors">
-              Push
-            </button>
-            <button className="px-4 py-2 bg-surface-light hover:bg-slate-700 text-slate-300 text-sm rounded-lg transition-colors">
-              Clear
-            </button>
-          </div>
-        </div>
+        {/* Lower thirds: made in the Presenter's Props, not here */}
+        <LowerThirdMovedNotice compact />
 
         {/* Sync status */}
         <div className="border border-surface-border rounded-xl p-4">
@@ -109,7 +95,7 @@ export function LiveControlPanel() {
         </div>
         <div className="mt-4 p-3 rounded-lg bg-blue-950/50 border border-blue-900/50">
           <p className="text-xs text-blue-300 leading-relaxed">
-            Use the transparent overlay window for lower thirds in OBS/vMix via Window Capture source.
+            Lower third, logo &amp; teks: pakai tab Props di aplikasi Presenter.
           </p>
         </div>
       </div>

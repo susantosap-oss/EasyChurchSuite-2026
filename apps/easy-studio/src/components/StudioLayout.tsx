@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { LowerThirdsDesigner } from './LowerThirds/LowerThirdsDesigner'
+import { LowerThirdMovedNotice } from './LowerThirds/LowerThirdMovedNotice'
 import { PTZPanel } from './PTZ/PTZPanel'
 import { StageDisplayControl } from './StageDisplay/StageDisplayControl'
 import { LiveControlPanel } from './LiveControl/LiveControlPanel'
@@ -46,7 +46,8 @@ export function StudioLayout() {
       {/* Tab content */}
       <div className="flex-1 overflow-hidden">
         {activeTab === 'live'         && <LiveControlPanel />}
-        {activeTab === 'lower-thirds' && <LowerThirdsDesigner />}
+        {/* Lower thirds are made in the Presenter (Props) — LowerThirdsDesigner kept, not shown, to avoid doubles */}
+        {activeTab === 'lower-thirds' && <div className="p-6"><LowerThirdMovedNotice /></div>}
         {activeTab === 'ptz'          && <PTZPanel />}
         {activeTab === 'stage'        && <StageDisplayControl />}
       </div>

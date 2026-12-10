@@ -154,6 +154,17 @@ export interface ServiceItem {
   bgPlaylist?: BgEntry[]   // operator's background playlist for this item
   activeBgId?: string      // bgPlaylist entry currently used on output (undefined = item background)
   imageFill?: ImageFill    // presentation pages that are not 16:9 (4:3): what fills the sides (undefined = Settings default)
+  /** Songs: the song's arrangements (copied in, so a saved scene keeps them even if the song changes) */
+  arrangements?: SongArrangement[]
+  /** Songs: arrangement in use — undefined = Default (slides in their own order) */
+  arrangementId?: string
+}
+
+/** A named order of a song's groups, e.g. ["Verse 1","Chorus","Verse 2","Chorus","Bridge","Chorus"] */
+export interface SongArrangement {
+  id: string
+  name: string
+  order: string[]   // group labels; a group with several slides plays all of them
 }
 
 /**
@@ -215,6 +226,14 @@ export interface SongSettings {
   groupAnimations?: Record<string, TextAnimation>
   bgPlaylist?: BgEntry[]
   activeBgId?: string
+  /** Kept by the server when presenter settings are saved — written only through { arrangements } */
+  arrangements?: SongArrangement[]
+  defaultArrangementId?: string
+}
+
+/** Saved defaults that change how a song looks (an arrangement alone does not count) */
+export function hasLookSettings(s: SongSettings | null | undefined): boolean {
+  return !!s && (!!s.background || !!s.textStyle)
 }
 
 /** Drop session-only blob: URLs — they are dead after a reload */

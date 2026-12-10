@@ -3,7 +3,11 @@
 import { useState, useEffect, useMemo, useDeferredValue } from 'react'
 import { ContextMenu, menuPosFrom, type MenuPos } from '../shared/ContextMenu'
 import type { ServiceItem, SongSettings } from '../types'
-import { applySongSettings, SONG_SETTINGS_SAVED, type SongSettingsSavedDetail } from '../shared/songSettings'
+import { hasLookSettings } from '../types'
+import {
+  applySongSettings, SONG_SETTINGS_SAVED, SONG_ARRANGEMENTS_SAVED, mergeSavedSettings, withArrangements,
+  type SongSettingsSavedDetail, type SongArrangementsSavedDetail,
+} from '../shared/songSettings'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE } from '../types'
 import { AddSongModal, SONG_EDITED, type EditableSong } from './AddSongModal'
 import { ImportSongsModal } from './ImportSongsModal'
@@ -52,10 +56,19 @@ export function SongLibrary({ onAdd }: Props) {
     const onSaved = (e: Event) => {
       const { songId, zh, settings } = (e as CustomEvent<SongSettingsSavedDetail>).detail
       if (zh) return
-      setSongs(prev => prev.map(s => (s.id === songId ? { ...s, settings } : s)))
+      setSongs(prev => prev.map(s => (s.id === songId ? { ...s, settings: mergeSavedSettings(s.settings, settings) } : s)))
+    }
+    const onArr = (e: Event) => {
+      const d = (e as CustomEvent<SongArrangementsSavedDetail>).detail
+      if (d.zh) return
+      setSongs(prev => prev.map(s => (s.id === d.songId ? { ...s, settings: withArrangements(s.settings, d) } : s)))
     }
     window.addEventListener(SONG_SETTINGS_SAVED, onSaved)
-    return () => window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
+    window.addEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
+    return () => {
+      window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
+      window.removeEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
+    }
   }, [])
 
   // Title / artist, then a phrase from the lyrics. Deferred so typing stays smooth on slow PCs
@@ -83,7 +96,7 @@ export function SongLibrary({ onAdd }: Props) {
       background: { ...DEFAULT_SONG_BG },
       textStyle: { ...DEFAULT_TEXT_STYLE },
     }
-    onAdd(applySongSettings(item, song.settings), !!song.settings)
+    onAdd(applySongSettings(item, song.settings), hasLookSettings(song.settings))
   }
 
   const handleDelete = async (id: number) => {

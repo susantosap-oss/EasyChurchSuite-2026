@@ -2,8 +2,12 @@
 
 import { useEffect, useMemo, useState, useDeferredValue } from 'react'
 import type { ServiceItem, SongSettings } from '../types'
+import { hasLookSettings } from '../types'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE, DEFAULT_MANDARIN_LINES } from '../types'
-import { applySongSettings, SONG_SETTINGS_SAVED, type SongSettingsSavedDetail } from '../shared/songSettings'
+import {
+  applySongSettings, SONG_SETTINGS_SAVED, SONG_ARRANGEMENTS_SAVED, mergeSavedSettings, withArrangements,
+  type SongSettingsSavedDetail, type SongArrangementsSavedDetail,
+} from '../shared/songSettings'
 import { zhSlideText, zhSearchText, zhQueryParts, type ZhRow } from '@/lib/mandarin'
 import { ImportMandarinModal } from './ImportMandarinModal'
 
@@ -39,10 +43,18 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
   useEffect(() => {
     const onSaved = (e: Event) => {
       const { songId, zh, settings } = (e as CustomEvent<SongSettingsSavedDetail>).detail
-      if (zh) setSongs(prev => prev.map(s => (s.id === songId ? { ...s, settings } : s)))
+      if (zh) setSongs(prev => prev.map(s => (s.id === songId ? { ...s, settings: mergeSavedSettings(s.settings, settings) } : s)))
+    }
+    const onArr = (e: Event) => {
+      const d = (e as CustomEvent<SongArrangementsSavedDetail>).detail
+      if (d.zh) setSongs(prev => prev.map(s => (s.id === d.songId ? { ...s, settings: withArrangements(s.settings, d) } : s)))
     }
     window.addEventListener(SONG_SETTINGS_SAVED, onSaved)
-    return () => window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
+    window.addEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
+    return () => {
+      window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
+      window.removeEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
+    }
   }, [])
 
   // Search: title, 汉字, pinyin (with or without tones) or the Indonesian translation
@@ -69,7 +81,7 @@ export function MandarinLibrary({ onAdd }: { onAdd: (item: ServiceItem, hasSaved
     const withSettings = applySongSettings(item, song.settings)
     // Saved settings from before keep the 3-line layout on
     if (!withSettings.textStyle.mandarin) withSettings.textStyle = { ...withSettings.textStyle, mandarin: { ...DEFAULT_MANDARIN_LINES } }
-    onAdd(withSettings, !!song.settings)
+    onAdd(withSettings, hasLookSettings(song.settings))
   }
 
   const remove = async (id: number) => {

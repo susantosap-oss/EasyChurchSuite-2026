@@ -711,6 +711,10 @@ ${name}` }],
       entries: (activeItem.bgPlaylist ?? []).map(remoteBg),
       activeId: activeItem.activeBgId ?? null,
     },
+    arrangement: isEmpty || activeItem.type !== 'song' ? null : {
+      list: (activeItem.arrangements ?? []).map(a => ({ id: a.id, name: a.name })),
+      activeId: activeItem.arrangementId && activeItem.arrangements?.some(a => a.id === activeItem.arrangementId) ? activeItem.arrangementId : null,
+    },
   }
   const remoteJson = JSON.stringify(remoteSnapshot)
   useEffect(() => { window.electronAPI?.remoteSendState?.(remoteJson) }, [remoteJson])
@@ -778,6 +782,12 @@ ${name}` }],
         // Same as clicking a tile in Background Playlist (live when the item is on air)
         if (!hasBgPlaylist) break
         if (cmd.id === null || activeItem.bgPlaylist?.some(e => e.id === cmd.id)) updateItem({ activeBgId: cmd.id ?? undefined })
+        break
+      }
+      case 'arrangement': {
+        // Same as the Urutan dropdown in the item header
+        if (isEmpty || activeItem.type !== 'song') break
+        if (cmd.id === null || activeItem.arrangements?.some(a => a.id === cmd.id)) setItemArrangement(activeItem.id, { arrangementId: cmd.id ?? undefined })
         break
       }
     }

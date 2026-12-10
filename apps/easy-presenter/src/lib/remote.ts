@@ -34,6 +34,8 @@ export interface RemoteSnapshot {
   textAnim: { presets: string[]; current: string | null } | null
   /** Operator: the selected item's Background Playlist (null for media items) */
   bgPlaylist: { entries: RemoteBg[]; activeId: string | null } | null
+  /** Operator: arrangements of the selected song (null when it is not a song); activeId null = Default */
+  arrangement: { list: { id: string; name: string }[]; activeId: string | null } | null
 }
 
 /**
@@ -79,6 +81,8 @@ export type RemoteCommand =
   | { type: 'textAnim'; preset: string }
   /** Operator: pick a Background Playlist entry of the selected item (null = back to its default) */
   | { type: 'bg'; id: string | null }
+  /** Operator: song arrangement of the selected item (null = Default order) */
+  | { type: 'arrangement'; id: string | null }
 
 export const ITEM_KIND: Record<ItemType, string> = {
   song: 'Lagu', scripture: 'Alkitab', announcement: 'Pengumuman', media: 'Media',

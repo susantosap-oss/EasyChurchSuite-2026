@@ -32,6 +32,9 @@ import type { MediaFile } from './left/MediaLibrary'
 import { useUiScale } from '@/hooks/useUiScale'
 import { useProps } from './right/useProps'
 import { PropsPanel } from './right/PropsPanel'
+import { StagePanel } from './right/StagePanel'
+import { applyTimerAction, DEFAULT_STAGE_LAYOUT, type StageMessage, type StageSnapshot, type StageTimer, type TimerAction } from '@/lib/stage'
+import { stageQuickSlide, stageSlide } from '@/lib/stageSnapshot'
 import { playSlides, findPlayedSlide, sourceSlideId, remapSlideId } from '@/lib/arrangement'
 
 // Shown while the Urutan Ibadah is empty; never part of `items`, so edits to it are no-ops
@@ -69,6 +72,14 @@ export function UnifiedLayout() {
   const [isLive, setIsLive]               = useState(false)
   const [quickSlide, setQuickSlide]       = useState<QuickSlide | null>(null)
   const [runningText, setRunningText]     = useState<RunningText | null>(null)
+  // Stage display: timer (also on the congregation's screens when asked) and message (Stage only)
+  const [stageTimer, setStageTimer]       = useState<StageTimer | null>(null)
+  const [stageMessage, setStageMessage]   = useState<StageMessage | null>(null)
+  const timerAction  = useCallback((a: TimerAction) => setStageTimer(t => applyTimerAction(t, a, Date.now())), [])
+  const sendStageMessage = useCallback((text: string, flash: boolean) => {
+    const t = text.trim().slice(0, 120)
+    if (t) setStageMessage({ id: Date.now(), text: t, flash })
+  }, [])
   // Clear per layer: text (isClearText), background, props (props are simply switched off)
   const [isClearBg, setIsClearBg]         = useState(false)
   // Props switched on — session only, every start begins with none
@@ -281,6 +292,7 @@ export function UnifiedLayout() {
     propsOn,
     clearBg: isClearBg,
     hardBlank: isBlank,
+    timer: stageTimer?.showOnOutput ? stageTimer : null,
   }
   const outputJson    = JSON.stringify(outputState)
   const outputChannel = useRef<BroadcastChannel | null>(null)
@@ -771,6 +783,7 @@ ${name}` }],
     },
     props: propsApi.props.map(p => ({ id: p.id, name: p.name, on: activePropIds.includes(p.id), logo: p.isLogo })),
     clear: { text: isClearText, bg: isClearBg },
+    stage: { message: stageMessage, timer: stageTimer },
     arrangement: isEmpty || activeItem.type !== 'song' ? null : {
       list: (activeItem.arrangements ?? []).map(a => ({ id: a.id, name: a.name })),
       activeId: activeItem.arrangementId && activeItem.arrangements?.some(a => a.id === activeItem.arrangementId) ? activeItem.arrangementId : null,
@@ -778,6 +791,53 @@ ${name}` }],
   }
   const remoteJson = JSON.stringify(remoteSnapshot)
   useEffect(() => { window.electronAPI?.remoteSendState?.(remoteJson) }, [remoteJson])
+
+  // ── Stage display (pulpit screen): live + next slide, items, timer, message ──
+  const stageState = ((): Omit<StageSnapshot, 'now'> => {
+    const onAir = isLive
+    const blank = isBlank
+    let live: StageSnapshot['live'] = null
+    let next: StageSnapshot['next'] = null
+    let liveTitle: string | null = null
+    let nextTitle: string | null = null
+    if (quickSlide) {
+      live = blank ? null : stageQuickSlide(quickSlide.label, quickSlide.text)
+      liveTitle = `Alkitab · ${quickSlide.label}`
+    } else if (!isEmpty) {
+      // Live: the slide on air and what follows it (into the next item); standby: the selected slide
+      const base  = isLive ? (liveItem ?? activeItem) : activeItem
+      const play  = playSlides(base)
+      const cur   = isLive ? (liveSlide ?? activeSlide) : activeSlide
+      const idx   = play.findIndex(x => x.id === cur.id)
+      const after = items[items.findIndex(i => i.id === base.id) + 1]
+      if (isLive) {
+        if (!blank) live = stageSlide(base, cur)
+        liveTitle = base.title
+        const n = play[idx + 1]
+        const nItem = n ? base : after
+        const nSlide = n ?? (after ? playSlides(after)[0] : undefined)
+        if (nItem && nSlide && !blank) next = stageSlide(nItem, nSlide)
+        nextTitle = after?.title ?? null
+      } else {
+        next = stageSlide(base, cur)
+        nextTitle = base.title
+      }
+    }
+    return {
+      onAir, blank, live, next, liveItem: liveTitle, nextItem: nextTitle,
+      timer: stageTimer, message: stageMessage,
+      layout: appSettings.stage ?? DEFAULT_STAGE_LAYOUT,
+      lowSpec: appSettings.performance.lowSpecMode,
+    }
+  })()
+  const stageJson = JSON.stringify(stageState)
+  // The remote server stamps each send with the PC clock ("now"), so screens with a wrong clock still agree
+  useEffect(() => { window.electronAPI?.stageSendState?.(stageJson) }, [stageJson])
+  const stageShownOn = [
+    ...(appSettings.output.display3.enabled ? ['Display 3'] : []),
+    ...(appSettings.output.display2.enabled && appSettings.output.display2.mode === 'stage' ? ['Display 2'] : []),
+    ...(remoteClients.stage > 0 ? [`${remoteClients.stage} layar terhubung`] : []),
+  ]
 
   // Commands arrive asynchronously — always run them against the latest handlers / state
   const remoteCommand = useRef<(cmd: RemoteCommand) => void>(() => {})
@@ -790,6 +850,9 @@ ${name}` }],
       case 'clear': handleClearText(); break
       case 'prop':  if (propsApi.props.some(p => p.id === cmd.id)) toggleProp(cmd.id, cmd.on); break
       case 'logo':  handleLogo(); break
+      case 'stageMessage': if (typeof cmd.text === 'string') sendStageMessage(cmd.text, !!cmd.flash); break
+      case 'stageClear': setStageMessage(null); break
+      case 'timer': timerAction(cmd.timer); break
       case 'clearLayer':
         if (cmd.layer === 'all') handleClearAll()
         else if (cmd.layer === 'text') handleClearText()
@@ -974,6 +1037,17 @@ ${name}` }],
           previewProps={propsOn.display1 ? activeProps : []}
           clearBg={isClearBg}
           propsOnCount={activeProps.length}
+          stageActive={!!stageMessage || !!stageTimer?.running}
+          stagePanel={
+            <StagePanel
+              timer={stageTimer}
+              message={stageMessage}
+              onTimer={timerAction}
+              onMessage={sendStageMessage}
+              onClearMessage={() => setStageMessage(null)}
+              shownOn={stageShownOn}
+            />
+          }
           propsPanel={
             <PropsPanel
               api={propsApi}

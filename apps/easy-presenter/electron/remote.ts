@@ -37,6 +37,9 @@ const SERVICE_WORKER = "self.addEventListener('install',function(){self.skipWait
 
 const newKey = () => crypto.randomBytes(9).toString('base64url')
 
+/** Add the PC clock to a JSON object snapshot, so screens with a wrong clock can correct theirs */
+const stamp = (json: string) => json.length > 2 && json[0] === '{' ? '{"now":' + Date.now() + ',' + json.slice(1) : json
+
 /** IPv4 LAN addresses, Wi-Fi / Ethernet before virtual adapters */
 function lanAddresses(): RemoteInfo['addresses'] {
   const out: RemoteInfo['addresses'] = []
@@ -133,14 +136,14 @@ export class RemoteServer {
   setSnapshot(json: string) {
     if (json === this.snapshot) return
     this.snapshot = json
-    this.clients.forEach(c => { if (c.role !== 'stage') c.res.write(`data: ${json}\n\n`) })
+    this.clients.forEach(c => { if (c.role !== 'stage') c.res.write(`data: ${stamp(json)}\n\n`) })
   }
 
   /** Latest Stage display state (JSON) — pushed to every Stage screen */
   setStageSnapshot(json: string) {
     if (json === this.stageSnapshot) return
     this.stageSnapshot = json
-    this.clients.forEach(c => { if (c.role === 'stage') c.res.write(`data: ${json}\n\n`) })
+    this.clients.forEach(c => { if (c.role === 'stage') c.res.write(`data: ${stamp(json)}\n\n`) })
   }
 
   /** Stage page for this PC's own Stage output window */
@@ -224,7 +227,7 @@ export class RemoteServer {
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       })
-      res.write(`retry: 2000\n\ndata: ${role === 'stage' ? this.stageSnapshot : this.snapshot}\n\n`)
+      res.write(`retry: 2000\n\ndata: ${stamp(role === 'stage' ? this.stageSnapshot : this.snapshot)}\n\n`)
       const client = { role, res }
       this.clients.add(client)
       this.onClientsChanged(this.counts())

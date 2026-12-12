@@ -3,6 +3,7 @@
 import type { ItemType, SlideBackground, TextStyle, ImageFill } from '@/components/types'
 import type { AppSettings, ChromaTarget } from '@/components/settings/appSettings'
 import type { PropDef } from '@/lib/props'
+import type { StageTimer } from '@/lib/stage'
 
 export const OUTPUT_CHANNEL = 'easychurch-output'
 
@@ -58,6 +59,8 @@ export interface OutputState {
   clearBg: boolean
   /** The Blank button is on (`blank` is also true while nothing is live) — props hide only on this */
   hardBlank: boolean
+  /** Stage timer the operator also shows to the congregation (null = none — the default) */
+  timer: StageTimer | null
 }
 
 export interface ChromaKeyState { color: string | null; for: ChromaTarget; subtitle: boolean; subtitleSize: number }

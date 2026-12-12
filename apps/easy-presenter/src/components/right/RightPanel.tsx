@@ -9,7 +9,7 @@ import type { RunningText } from '@/lib/outputBus'
 import type { BgLibrary } from '../center/BackgroundPanels'
 import type { PropDef } from '@/lib/props'
 
-type BottomTab = 'format' | 'studio' | 'props'
+type BottomTab = 'format' | 'studio' | 'props' | 'stage'
 
 interface Props {
   liveSlide: Slide | null
@@ -46,6 +46,10 @@ interface Props {
   propsPanel: ReactNode
   /** Number of props on — shown on the tab */
   propsOnCount: number
+  /** Stage tab: message to the pulpit screen + timer */
+  stagePanel: ReactNode
+  /** A stage message is up or a timer runs — dot on the Stage tab */
+  stageActive: boolean
 }
 
 export function RightPanel(props: Props) {
@@ -54,7 +58,7 @@ export function RightPanel(props: Props) {
     activeItem, liveBackground, liveImageFill, liveTextStyle, liveSlide,
     liveMediaUrl, liveMediaType,
     onUpdateBackground, onUpdateTextStyle, bgLibrary, isEmpty, runningText, onRunningText, chromaKey, keyLive, subtitle, subtitleSize,
-    propsPanel, propsOnCount,
+    propsPanel, propsOnCount, stagePanel, stageActive,
     ...panelProps
   } = props
 
@@ -111,7 +115,7 @@ export function RightPanel(props: Props) {
           className="flex items-center px-3 h-8 gap-1 flex-shrink-0"
           style={{ background: '#161b27', borderBottom: '1px solid #2a3347' }}
         >
-          {(['format', 'studio', 'props'] as BottomTab[]).map(t => (
+          {(['format', 'studio', 'props', 'stage'] as BottomTab[]).map(t => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -122,9 +126,12 @@ export function RightPanel(props: Props) {
                 borderBottom: tab === t ? '2px solid #3b82f6' : '2px solid transparent',
               }}
             >
-              {t === 'format' ? 'Format' : t === 'studio' ? 'Studio' : 'Props'}
+              {t === 'format' ? 'Format' : t === 'studio' ? 'Studio' : t === 'props' ? 'Props' : 'Stage'}
               {t === 'props' && propsOnCount > 0 && (
                 <span className="ml-1 text-[9px] px-1 rounded-full font-bold" style={{ background: '#16a34a', color: '#fff' }}>{propsOnCount}</span>
+              )}
+              {t === 'stage' && stageActive && (
+                <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full align-middle" style={{ background: '#facc15' }} />
               )}
             </button>
           ))}
@@ -155,6 +162,7 @@ export function RightPanel(props: Props) {
             <StudioPanel liveSlide={liveSlide} runningText={runningText} onRunningText={onRunningText} />
           )}
           {tab === 'props' && propsPanel}
+          {tab === 'stage' && stagePanel}
         </div>
       </div>
     </div>

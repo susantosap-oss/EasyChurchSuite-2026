@@ -74,7 +74,7 @@ export type TimerAction =
 
 export function applyTimerAction(t: StageTimer | null, a: TimerAction, now: number): StageTimer | null {
   const cur = t ?? DEFAULT_TIMER
-  switch (a.action) {
+  switch (a?.action) {
     case 'off':   return null
     case 'start': return cur.running ? cur : { ...cur, running: true, startedAt: now }
     case 'pause': return cur.running ? { ...cur, running: false, startedAt: null, accumulatedMs: timerElapsed(cur, now) } : cur
@@ -93,6 +93,7 @@ export function applyTimerAction(t: StageTimer | null, a: TimerAction, now: numb
       if (next.mode === 'until') Object.assign(next, { running: true, startedAt: next.startedAt ?? now })
       return next
     }
+    default: return t   // unknown action (e.g. an older phone page): no change
   }
 }
 

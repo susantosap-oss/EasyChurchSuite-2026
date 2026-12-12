@@ -5,6 +5,7 @@ import { SlideCanvas } from '@/components/shared/SlideCanvas'
 import { textSettingsToStyle, chromaApplies } from '@/components/settings/appSettings'
 import { RunningTextOverlay, tickerHeight } from '@/components/shared/RunningTextOverlay'
 import { PropsLayer } from '@/components/shared/PropsLayer'
+import { OutputTimer } from '@/components/shared/OutputTimer'
 import { openOutputChannel, runningTextOn, type OutputMessage, type OutputState } from '@/lib/outputBus'
 import { setLowSpec } from '@/lib/perfMode'
 import type { SlideBackground, TextStyle } from '@/components/types'
@@ -80,6 +81,14 @@ export default function OutputPage() {
   // Clear Background: only the text (and props) over plain black / the key colour
   if (state?.clearBg) background = { type: 'solid', color: idle }
 
+  if (display === 2 && state?.display2Mode === 'stage') {
+    return (
+      <div className="w-screen h-screen flex items-center justify-center text-center px-8" style={{ background: '#000', color: '#94a3b8' }}>
+        Display 2 dalam mode Stage — tampilan Stage dibuka lewat link Stage di menu 📱 Remote.
+      </div>
+    )
+  }
+
   return (
     <div className="w-screen h-screen flex items-center justify-center overflow-hidden" style={{ cursor: 'none', background: idle }}>
       <div className="relative overflow-hidden" style={{ width: boxW, height: boxH, background: idle }}>
@@ -116,6 +125,9 @@ export default function OutputPage() {
         {state?.runningText && runningTextOn(state.runningText, display) && (
           <RunningTextOverlay runningText={state.runningText} width={boxW} />
         )}
+
+        {/* Stage timer, only when the operator also shows it to the congregation */}
+        {state?.timer && !state.hardBlank && <OutputTimer timer={state.timer} width={boxW} />}
       </div>
     </div>
   )

@@ -75,7 +75,7 @@ export function UnifiedLayout() {
   const propsApi = useProps()
   const [activePropIds, setActivePropIds] = useState<string[]>([])
   const [showRemote, setShowRemote]       = useState(false)
-  const [remoteClients, setRemoteClients] = useState<RemoteInfo['clients']>({ operator: 0, speaker: 0 })
+  const [remoteClients, setRemoteClients] = useState<RemoteInfo['clients']>({ operator: 0, speaker: 0, stage: 0 })
   const speakerDecks                      = useSpeakerDecks()
   // A marked PDF without pages (a ✓ Speaker PPTX that was converted to PDF): render its pages once
   const deckRendering = useRef(new Set<string>())

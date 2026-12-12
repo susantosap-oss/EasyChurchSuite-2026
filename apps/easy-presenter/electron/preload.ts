@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Phone remote
   remoteSendState: (json: string) => ipcRenderer.send('remote:state', json),
   remoteInfo: () => ipcRenderer.invoke('remote:info'),
+  // Stage display (pulpit screen / browsers on the network)
+  stageSendState: (json: string) => ipcRenderer.send('stage:state', json),
   remoteRegenerate: () => ipcRenderer.invoke('remote:regenerate'),
   onRemoteCommand: (cb: (cmd: unknown) => void) => {
     const listener = (_e: unknown, cmd: unknown) => cb(cmd)

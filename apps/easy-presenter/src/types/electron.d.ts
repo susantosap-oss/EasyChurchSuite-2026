@@ -12,6 +12,7 @@ declare global {
     output: {
       display1: { enabled: boolean; displayId: number | null }
       display2: { enabled: boolean; displayId: number | null; mode: string }
+      display3: { enabled: boolean; displayId: number | null }
     }
     performance: { hardwareAcceleration: boolean; gpuRasterization: boolean; maxMemoryMB: number }
   }
@@ -34,6 +35,8 @@ declare global {
     /** Phone remote: push the operator snapshot (JSON) to connected phones */
     remoteSendState?: (json: string) => void
     remoteInfo?: () => Promise<RemoteInfo | null>
+    /** Stage display: push its state (JSON) to the Stage window and Stage browsers */
+    stageSendState?: (json: string) => void
     /** New Operator / Speaker keys — old phone links stop working */
     remoteRegenerate?: () => Promise<RemoteInfo | null>
     onRemoteCommand?: (cb: (cmd: unknown) => void) => () => void
@@ -43,8 +46,8 @@ declare global {
   interface RemoteInfo {
     port: number
     addresses: { name: string; address: string }[]
-    keys: { operator: string; speaker: string }
-    clients: { operator: number; speaker: number }
+    keys: { operator: string; speaker: string; stage: string }
+    clients: { operator: number; speaker: number; stage: number }
   }
 
   interface Window {

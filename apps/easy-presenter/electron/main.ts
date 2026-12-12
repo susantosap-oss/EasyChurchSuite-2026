@@ -14,7 +14,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 
 interface OutputTarget { enabled: boolean; displayId: number | null }
 interface NativeSettings {
-  output: { display1: OutputTarget; display2: OutputTarget & { mode: string } }
+  output: { display1: OutputTarget; display2: OutputTarget & { mode: string }; display3: OutputTarget }
   performance: { hardwareAcceleration: boolean; gpuRasterization: boolean; maxMemoryMB: number }
 }
 
@@ -22,6 +22,8 @@ const DEFAULT_NATIVE: NativeSettings = {
   output: {
     display1: { enabled: true, displayId: null },
     display2: { enabled: false, displayId: null, mode: 'custom' },
+    // Stage display on a screen of its own (pulpit TV, e.g. over an HDMI-over-LAN extender)
+    display3: { enabled: false, displayId: null },
   },
   performance: { hardwareAcceleration: true, gpuRasterization: true, maxMemoryMB: 4096 },
 }
@@ -63,7 +65,10 @@ app.commandLine.appendSwitch('disable-background-timer-throttling')
 // ── Windows ──
 
 let operatorWindow: BrowserWindow | null = null
-const outputWindows = new Map<1 | 2, BrowserWindow>()
+type OutputN = 1 | 2 | 3
+const outputWindows = new Map<OutputN, BrowserWindow>()
+/** URL each output window has loaded (Display 2 switches between /output and the Stage page) */
+const outputUrls = new Map<OutputN, string>()
 
 const isDev = !app.isPackaged
 const DEV_URL = 'http://localhost:3001'
@@ -206,7 +211,7 @@ function createOperatorWindow() {
 }
 
 /** Display for output N: the chosen one, else the Nth secondary screen; null when only one screen exists */
-function pickDisplay(n: 1 | 2, wantedId: number | null): Display | null {
+function pickDisplay(n: OutputN, wantedId: number | null): Display | null {
   const all = screen.getAllDisplays()
   const primary = screen.getPrimaryDisplay()
   if (wantedId != null) {
@@ -214,10 +219,24 @@ function pickDisplay(n: 1 | 2, wantedId: number | null): Display | null {
     if (d) return d
   }
   const secondary = all.filter(d => d.id !== primary.id)
+  // Stage never falls back onto another output's screen: only its own (third secondary) one
+  if (n === 3) return secondary[2] ?? null
   return secondary[n - 1] ?? secondary[0] ?? null
 }
 
-function openOutput(n: 1 | 2, displayId: number | null) {
+/** The Stage page (served by the remote server); a notice when that server could not start */
+function stageUrl(): string {
+  return remote?.localStageUrl() ?? 'data:text/html;charset=utf-8,' + encodeURIComponent(
+    '<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fca5a5;' +
+    'font:28px Segoe UI,sans-serif;text-align:center">Stage tidak bisa tampil: server Remote tidak berjalan<br>(port 3902–3911 terpakai)</body>')
+}
+
+function outputUrl(n: OutputN): string {
+  if (n === 3 || (n === 2 && native.output.display2.mode === 'stage')) return stageUrl()
+  return `${baseUrl}/output/?display=${n}`
+}
+
+function openOutput(n: OutputN, displayId: number | null) {
   const display = pickDisplay(n, displayId)
   // Single screen (laptop without projector): a floating output window would cover the
   // operator UI, and the OUTPUT preview in the right panel already shows the same thing
@@ -229,16 +248,17 @@ function openOutput(n: 1 | 2, displayId: number | null) {
       backgroundColor: '#000000',
       frame: false,
       webPreferences: webPreferences(),
-      title: `EasyChurch Suite Output ${n}`,
+      title: n === 3 ? 'EasyChurch Suite Stage' : `EasyChurch Suite Output ${n}`,
       show: false,
       skipTaskbar: true,
     })
-    win.loadURL(`${baseUrl}/output/?display=${n}`)
     const created = win
     win.once('ready-to-show', () => created.show())
-    win.on('closed', () => { if (outputWindows.get(n) === created) outputWindows.delete(n) })
+    win.on('closed', () => { if (outputWindows.get(n) === created) { outputWindows.delete(n); outputUrls.delete(n) } })
     outputWindows.set(n, win)
   }
+  const url = outputUrl(n)
+  if (outputUrls.get(n) !== url) { outputUrls.set(n, url); void win.loadURL(url) }
 
   win.setFullScreen(false)
   win.setBounds(display.bounds)
@@ -246,7 +266,7 @@ function openOutput(n: 1 | 2, displayId: number | null) {
 }
 
 function applyOutputs(s: NativeSettings) {
-  ;([1, 2] as const).forEach(n => {
+  ;([1, 2, 3] as const).forEach(n => {
     const t = s.output[`display${n}`]
     if (t.enabled) openOutput(n, t.displayId)
     else outputWindows.get(n)?.close()
@@ -328,8 +348,10 @@ ipcMain.handle('app:gpu-info', () => app.getGPUFeatureStatus() as unknown as Rec
 let remote: RemoteServer | null = null
 // The operator may send its first state before the remote server is listening
 let lastRemoteState = '{}'
+let lastStageState = '{}'
 
-function startRemote() {
+/** Resolves once the server listens (or failed) — Stage windows need its address */
+function startRemote(): Promise<void> {
   // build/icon.png in dev; copied next to dist-electron as assets/icon.png in the installed app
   const iconPath = join(__dirname, app.isPackaged ? '../assets/icon.png' : '../build/icon.png')
   remote = new RemoteServer(
@@ -355,15 +377,25 @@ function startRemote() {
       }).on('error', () => { out.writeHead(502); out.end() })
     },
   )
-  remote.start().then(() => remote?.setSnapshot(lastRemoteState)).catch(() => { remote = null })
+  return remote.start()
+    .then(() => { remote?.setSnapshot(lastRemoteState); remote?.setStageSnapshot(lastStageState) })
+    .catch(() => { remote = null })
 }
 
 ipcMain.on('remote:state', (_event, json: string) => {
   lastRemoteState = json
   remote?.setSnapshot(json)
 })
+ipcMain.on('stage:state', (_event, json: string) => {
+  lastStageState = json
+  remote?.setStageSnapshot(json)
+})
 ipcMain.handle('remote:info', () => remote?.info() ?? null)
-ipcMain.handle('remote:regenerate', () => remote?.regenerateKeys() ?? null)
+ipcMain.handle('remote:regenerate', () => {
+  const info = remote?.regenerateKeys() ?? null
+  applyOutputs(native)   // Stage windows reload with the new Stage key
+  return info
+})
 
 ipcMain.on('app:relaunch', () => {
   app.relaunch()
@@ -389,8 +421,9 @@ Log: ${join(app.getPath('userData'), 'server.log')}`)
       return
     }
   }
+  // Remote first: the Stage output window loads its page from the remote server
+  await startRemote()
   applyOutputs(native)
-  startRemote()
 
   // Monitor plugged / unplugged → re-place output windows
   const replace = () => {

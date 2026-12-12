@@ -7,8 +7,10 @@ import crypto from 'crypto'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { remotePage } from './remotePage'
+import { stagePage } from './stagePage'
 
-export type RemoteRole = 'operator' | 'speaker'
+/** stage = the read-only Stage display (pulpit TV / tablet, and the Stage output window) */
+export type RemoteRole = 'operator' | 'speaker' | 'stage'
 
 export interface RemoteInfo {
   port: number
@@ -24,6 +26,8 @@ const PREFERRED_PORT = 3902
 const MAX_BODY = 16 * 1024
 /** The Speaker may only open / step the presentations the operator marked for it */
 const SPEAKER_COMMANDS = new Set(['deck', 'deckStep'])
+/** Roles that use the phone page and may send commands (stage only reads /events and /img) */
+const PAGE_ROLES: RemoteRole[] = ['operator', 'speaker']
 /** Pictures phones may load through the remote: rendered presentation pages, library media, image backgrounds */
 const IMAGE_PATH = /^\/api\/(slides|media|backgrounds)\/file\/[^?#]+$/
 /** Pass-through service worker: no offline cache (the remote is live-only), but it makes the page installable */
@@ -50,6 +54,7 @@ export class RemoteServer {
   private stored: Stored
   private port = PREFERRED_PORT
   private snapshot = '{}'
+  private stageSnapshot = '{}'
   private clients = new Set<{ role: RemoteRole; res: http.ServerResponse }>()
   private ping: NodeJS.Timeout | null = null
 
@@ -70,10 +75,16 @@ export class RemoteServer {
     try {
       if (existsSync(this.storeFile)) {
         const s = JSON.parse(readFileSync(this.storeFile, 'utf8')) as Partial<Stored>
-        if (s.keys?.operator && s.keys?.speaker) return { port: s.port ?? PREFERRED_PORT, keys: s.keys }
+        if (s.keys?.operator && s.keys?.speaker) {
+          // Saved before the Stage display: keep the phone links, add a Stage key
+          if (s.keys.stage) return { port: s.port ?? PREFERRED_PORT, keys: s.keys }
+          const upgraded = { port: s.port ?? PREFERRED_PORT, keys: { ...s.keys, stage: newKey() } }
+          this.save(upgraded)
+          return upgraded
+        }
       }
     } catch { /* corrupt → new keys */ }
-    const fresh = { port: PREFERRED_PORT, keys: { operator: newKey(), speaker: newKey() } }
+    const fresh = { port: PREFERRED_PORT, keys: { operator: newKey(), speaker: newKey(), stage: newKey() } }
     this.save(fresh)
     return fresh
   }
@@ -110,7 +121,7 @@ export class RemoteServer {
 
   /** New keys: old phone links stop working, connected phones are dropped */
   regenerateKeys(): RemoteInfo {
-    this.stored = { ...this.stored, keys: { operator: newKey(), speaker: newKey() } }
+    this.stored = { ...this.stored, keys: { operator: newKey(), speaker: newKey(), stage: newKey() } }
     this.save(this.stored)
     this.clients.forEach(c => c.res.end())
     this.clients.clear()
@@ -122,11 +133,23 @@ export class RemoteServer {
   setSnapshot(json: string) {
     if (json === this.snapshot) return
     this.snapshot = json
-    this.clients.forEach(c => c.res.write(`data: ${json}\n\n`))
+    this.clients.forEach(c => { if (c.role !== 'stage') c.res.write(`data: ${json}\n\n`) })
+  }
+
+  /** Latest Stage display state (JSON) — pushed to every Stage screen */
+  setStageSnapshot(json: string) {
+    if (json === this.stageSnapshot) return
+    this.stageSnapshot = json
+    this.clients.forEach(c => { if (c.role === 'stage') c.res.write(`data: ${json}\n\n`) })
+  }
+
+  /** Stage page for this PC's own Stage output window */
+  localStageUrl(): string {
+    return `http://127.0.0.1:${this.port}/stage?k=${encodeURIComponent(this.stored.keys.stage)}`
   }
 
   private counts(): RemoteInfo['clients'] {
-    const n = { operator: 0, speaker: 0 }
+    const n = { operator: 0, speaker: 0, stage: 0 }
     this.clients.forEach(c => { n[c.role]++ })
     return n
   }
@@ -136,6 +159,7 @@ export class RemoteServer {
     const eq = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
     if (eq(key, this.stored.keys.operator)) return 'operator'
     if (eq(key, this.stored.keys.speaker)) return 'speaker'
+    if (eq(key, this.stored.keys.stage)) return 'stage'
     return null
   }
 
@@ -164,8 +188,15 @@ export class RemoteServer {
 
     const key = url.searchParams.get('k')!
 
-    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/r')) {
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/r' || url.pathname === '/stage')) {
+      if (role === 'stage') return send(200, 'text/html; charset=utf-8', stagePage(key))
+      if (url.pathname === '/stage') return send(403, 'text/plain; charset=utf-8', 'Pakai link Stage dari menu Remote')
       return send(200, 'text/html; charset=utf-8', remotePage(role, key))
+    }
+
+    // The Stage display only reads: its page, the live feed and pictures
+    if (!PAGE_ROLES.includes(role) && url.pathname !== '/events' && url.pathname !== '/img') {
+      return send(403, 'application/json', '{"error":"stage is read-only"}')
     }
 
     if (req.method === 'GET' && url.pathname === '/manifest.webmanifest') {
@@ -193,7 +224,7 @@ export class RemoteServer {
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       })
-      res.write(`retry: 2000\n\ndata: ${this.snapshot}\n\n`)
+      res.write(`retry: 2000\n\ndata: ${role === 'stage' ? this.stageSnapshot : this.snapshot}\n\n`)
       const client = { role, res }
       this.clients.add(client)
       this.onClientsChanged(this.counts())

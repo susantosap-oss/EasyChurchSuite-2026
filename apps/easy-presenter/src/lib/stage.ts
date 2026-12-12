@@ -134,7 +134,9 @@ export const DEFAULT_STAGE_LAYOUT: StageLayout = { fontScale: 1, showNext: true,
 export interface StageSnapshot {
   /** PC clock when sent — browsers on other devices correct their own clock with it */
   now: number
-  /** Nothing live / Blank */
+  /** Go Live is on (false = standby, nothing on air) */
+  onAir: boolean
+  /** The Blank button is on — live / next stay empty */
   blank: boolean
   live: StageSlide | null
   next: StageSlide | null

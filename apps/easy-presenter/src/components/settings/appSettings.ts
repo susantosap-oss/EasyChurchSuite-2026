@@ -1,6 +1,7 @@
 // Application-wide presenter defaults (Settings ⚙). Stored in app_settings as JSON.
 import type { SlideBackground, TextAnimation, TextStyle, ServiceItem, VerticalPosition, ItemType, ImageFill } from '../types'
 import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, DEFAULT_TEXT_ANIMATION } from '../types'
+import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@/lib/stage'
 
 export type TextPosition = 'top' | 'center' | 'bottom'
 
@@ -61,8 +62,9 @@ export function rgbToHex(r: number, g: number, b: number): string {
  * How Display 2 renders the live slide:
  * - custom: own font / position / backgrounds (Display 2 settings)
  * - mirror: identical to Display 1
+ * - stage: the Stage display (pulpit monitor: live + next slide, clock, timer, operator messages)
  */
-export type Display2Mode = 'custom' | 'mirror'
+export type Display2Mode = 'custom' | 'mirror' | 'stage'
 
 /**
  * Chroma key for a video switcher (ATEM). For the item types it is set for, the slide background
@@ -86,6 +88,12 @@ export interface OutputTarget {
   subtitle: boolean
   /** Subtitle font size, px @ 1920-wide design (replaces the item's own size while shown as subtitle) */
   subtitleSize: number
+}
+
+/** Display 3 (Stage): a screen of its own, no chroma / text settings */
+export interface StageTarget {
+  enabled: boolean
+  displayId: number | null
 }
 
 /** Key colour for an output, or null when chroma key is off */
@@ -180,7 +188,11 @@ export interface AppSettings {
   output: {
     display1: OutputTarget
     display2: OutputTarget & { mode: Display2Mode }
+    /** Optional third screen that only ever shows the Stage display (off by default) */
+    display3: StageTarget
   }
+  /** Stage display layout (Display 3, Display 2 mode Stage, and /stage in a browser) */
+  stage: StageLayout
   performance: {
     hardwareAcceleration: boolean   // GPU compositing (restart required)
     gpuRasterization: boolean       // rasterize on GPU (restart required)
@@ -249,7 +261,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   output: {
     display1: { enabled: true, displayId: null, chromaKey: 'off', chromaFor: 'both', subtitle: false, subtitleSize: 56 },
     display2: { enabled: false, displayId: null, mode: 'custom', chromaKey: 'off', chromaFor: 'both', subtitle: false, subtitleSize: 56 },
+    display3: { enabled: false, displayId: null },
   },
+  stage: { ...DEFAULT_STAGE_LAYOUT },
   performance: {
     hardwareAcceleration: true, gpuRasterization: true, maxMemoryMB: 4096, lowSpecMode: false,
     video: { autoConvert: true, maxHeight: 1080, maxBitrateKbps: 12000, maxFps: 30, keepOriginal: false },
@@ -294,7 +308,9 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     output: {
       display1: normalizeTarget(d.output.display1, r.output?.display1),
       display2: normalizeTarget(d.output.display2, r.output?.display2),
+      display3: { ...d.output.display3, ...r.output?.display3 },
     },
+    stage: { ...d.stage, ...r.stage },
     performance: { ...d.performance, ...r.performance, video: { ...d.performance.video, ...r.performance?.video } },
     ndi: { ...d.ndi, ...r.ndi },
     wall: { ...d.wall, ...r.wall, matrix: { ...d.wall.matrix, ...r.wall?.matrix } },

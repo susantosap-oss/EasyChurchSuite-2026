@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 
-type Role = 'operator' | 'speaker'
+type Role = 'operator' | 'speaker' | 'stage'
 
 const ROLES: { role: Role; title: string; note: string; color: string }[] = [
   { role: 'operator', title: 'Operator', note: 'Kontrol slide, Go Live, Blank, Clear & Urutan Ibadah dari HP', color: '#3b82f6' },
@@ -25,13 +25,14 @@ export function RemoteModal({ clients, onClose }: { clients: RemoteInfo['clients
   }, [isElectron])
 
   const address = info?.addresses[addrIdx]?.address
-  const urlFor = (role: Role) => info && address ? `http://${address}:${info.port}/r?k=${info.keys[role]}` : ''
+  const urlFor = (role: Role) => info && address
+    ? `http://${address}:${info.port}/${role === 'stage' ? 'stage' : 'r'}?k=${info.keys[role]}` : ''
 
   useEffect(() => {
     if (!info || !address) return
     const opts = { margin: 1, width: 220, color: { dark: '#0f172a', light: '#ffffff' } }
-    Promise.all(ROLES.map(r => QRCode.toDataURL(urlFor(r.role), opts)))
-      .then(([op, sp]) => setQr({ operator: op, speaker: sp }))
+    Promise.all([...ROLES.map(r => r.role), 'stage' as const].map(r => QRCode.toDataURL(urlFor(r), opts)))
+      .then(([op, sp, st]) => setQr({ operator: op, speaker: sp, stage: st }))
       .catch(() => setQr({}))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info, address])
@@ -123,6 +124,37 @@ export function RemoteModal({ clients, onClose }: { clients: RemoteInfo['clients
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Stage display: TV / tablet / mini PC at the pulpit, in its browser */}
+              <div className="rounded-xl p-3 flex gap-3 items-center" style={{ background: '#161b27', border: '1px solid #22c55e55' }}>
+                {qr.stage
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={qr.stage} alt="QR Stage" width={120} height={120} className="rounded-lg flex-shrink-0" />
+                  : <div className="w-[120px] h-[120px] rounded-lg flex-shrink-0" style={{ background: '#1e2535' }} />}
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold" style={{ color: '#22c55e' }}>Stage</span>
+                    <div className="flex-1" />
+                    <span className="text-[10px] px-1.5 py-0.5 rounded"
+                      style={{ background: clients.stage ? '#14532d' : '#1e2535', color: clients.stage ? '#86efac' : '#64748b' }}>
+                      {clients.stage} layar
+                    </span>
+                  </div>
+                  <p className="text-[10px] leading-snug" style={{ color: '#64748b' }}>
+                    Monitor panggung lewat browser (TV pintar / tablet / mini PC di jaringan yang sama): slide sekarang & berikutnya,
+                    jam, timer, pesan operator. Hanya melihat, tidak bisa mengontrol. Buka lalu jadikan layar penuh (F11).
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <input readOnly value={urlFor('stage')} onFocus={e => e.currentTarget.select()}
+                      className="flex-1 min-w-0 px-2 py-1 rounded text-[10px] font-mono focus:outline-none"
+                      style={{ background: '#0f1117', border: '1px solid #2a3347', color: '#94a3b8' }} />
+                    <button onClick={() => copy('stage')} className="px-2 py-1 rounded text-[10px] flex-shrink-0"
+                      style={{ background: '#1e2535', color: copied === 'stage' ? '#86efac' : '#e2e8f0', border: '1px solid #2a3347' }}>
+                      {copied === 'stage' ? '✓ Disalin' : 'Salin'}
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div className="rounded-lg p-3 text-[11px] space-y-1" style={{ background: '#161b27', color: '#64748b' }}>

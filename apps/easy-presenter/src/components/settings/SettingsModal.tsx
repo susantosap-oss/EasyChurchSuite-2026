@@ -518,6 +518,48 @@ function SceneTab({ currentScene, onCreateScene, onDone }: {
 
 // ── 5. Output ──
 
+/** Display 3 (Stage) and the Stage layout — off by default, the app behaves as before */
+function StageOutputSection({ draft, setDraft, options, isElectron, detecting }: {
+  draft: AppSettings; setDraft: React.Dispatch<React.SetStateAction<AppSettings>>
+  options: { id: number; label: string }[]; isElectron: boolean; detecting: boolean
+}) {
+  const d3 = draft.output.display3
+  const L = draft.stage
+  const setD3 = (patch: Partial<AppSettings['output']['display3']>) =>
+    setDraft(d => ({ ...d, output: { ...d.output, display3: { ...d.output.display3, ...patch } } }))
+  const setL = (patch: Partial<AppSettings['stage']>) => setDraft(d => ({ ...d, stage: { ...d.stage, ...patch } }))
+  return (
+    <Section title="Display 3 (Stage)"
+      note="Opsional — monitor / TV panggung untuk pembicara & worship leader: slide sekarang & berikutnya, jam, timer, pesan operator. Jalurnya terpisah dari Display 1 / 2, jemaat tidak melihatnya.">
+      <Toggle on={d3.enabled} onChange={v => setD3({ enabled: v })} label="Aktifkan Display 3 (Stage)" />
+      <div>
+        <p className="text-[10px] mb-1" style={{ color: C.muted }}>Monitor / port {detecting ? '(mendeteksi…)' : ''}</p>
+        <select value={d3.displayId ?? -1} disabled={!isElectron}
+          onChange={e => setD3({ displayId: Number(e.target.value) === -1 ? null : Number(e.target.value) })}
+          className="w-full px-2.5 py-1.5 rounded-lg text-[12px] focus:outline-none"
+          style={{ background: '#1e2535', border: `1px solid ${C.border}`, color: '#e2e8f0' }}>
+          {options.map(o => <option key={o.id} value={o.id}>{o.id === -1 ? 'Otomatis (layar keempat / sekunder ketiga)' : o.label}</option>)}
+        </select>
+        <p className="text-[10px] mt-1" style={{ color: C.dim }}>
+          Pilih port yang menuju TV panggung (boleh lewat extender HDMI-over-LAN). Tanpa layar fisik: buka link Stage dari 📱 Remote
+          di browser TV / tablet / mini PC di jaringan yang sama.
+        </p>
+      </div>
+      <div className="pt-1 space-y-2">
+        <p className="text-[10px] font-semibold" style={{ color: C.muted }}>Tampilan Stage (Display 3, Display 2 mode Stage, dan link Stage)</p>
+        <div>
+          <p className="text-[10px] mb-1" style={{ color: C.muted }}>Ukuran teks slide: <b style={{ color: '#fff' }}>{Math.round(L.fontScale * 100)}%</b> (teks panjang tetap mengecil agar muat)</p>
+          <input type="range" min={0.5} max={1.6} step={0.05} value={L.fontScale} onChange={e => setL({ fontScale: Number(e.target.value) })} className="w-full" />
+        </div>
+        <Toggle on={L.showNext} onChange={v => setL({ showNext: v })} label="Tampilkan slide berikutnya" />
+        <Toggle on={L.showClock} onChange={v => setL({ showClock: v })} label="Tampilkan jam" />
+        <Toggle on={L.showTimer} onChange={v => setL({ showTimer: v })} label="Tampilkan timer" />
+        <Toggle on={L.showItems} onChange={v => setL({ showItems: v })} label="Tampilkan item Urutan Ibadah (sekarang & berikutnya)" />
+      </div>
+    </Section>
+  )
+}
+
 function OutputTab({ draft, setDraft }: { draft: AppSettings; setDraft: React.Dispatch<React.SetStateAction<AppSettings>> }) {
   const [displays, setDisplays] = useState<NativeDisplay[] | null>(null)
   const isElectron = typeof window !== 'undefined' && !!window.electronAPI
@@ -572,7 +614,7 @@ function OutputTab({ draft, setDraft }: { draft: AppSettings; setDraft: React.Di
                 {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>
             </div>
-            <div>
+            {!(n === 2 && t.enabled && draft.output.display2.mode === 'stage') && <div>
               <p className="text-[10px] mb-1" style={{ color: C.muted }}>Chroma Key (untuk ATEM / video switcher)</p>
               <Seg value={t.chromaKey}
                 options={[{ id: 'off', label: 'Off (proyektor)' }, { id: 'green', label: 'Hijau' }, { id: 'blue', label: 'Biru' }]}
@@ -603,18 +645,25 @@ function OutputTab({ draft, setDraft }: { draft: AppSettings; setDraft: React.Di
                   </p>
                 </div>
               )}
-            </div>
+            </div>}
             {n === 2 && (
               <div>
                 <p className="text-[10px] mb-1" style={{ color: C.muted }}>Tampilan Display 2</p>
                 <Seg value={draft.output.display2.mode}
-                  options={[{ id: 'custom', label: 'Custom (font & background Display 2)' }, { id: 'mirror', label: 'Sama dengan Display 1' }]}
+                  options={[{ id: 'custom', label: 'Custom (font & background Display 2)' }, { id: 'mirror', label: 'Sama dengan Display 1' }, { id: 'stage', label: 'Stage (monitor panggung)' }]}
                   onChange={v => setTarget(2, { mode: v })} />
+                {draft.output.display2.mode === 'stage' && (
+                  <p className="text-[10px] mt-1" style={{ color: C.dim }}>
+                    Display 2 menampilkan Stage untuk mimbar: slide sekarang & berikutnya, jam, timer dan pesan operator — bukan untuk jemaat.
+                  </p>
+                )}
               </div>
             )}
           </Section>
         )
       })}
+
+      <StageOutputSection draft={draft} setDraft={setDraft} options={options} isElectron={isElectron} detecting={displays === null && isElectron} />
 
       <PropsOutputSection draft={draft} setDraft={setDraft} />
 

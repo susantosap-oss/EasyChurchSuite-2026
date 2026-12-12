@@ -113,7 +113,7 @@ function FontList({ anchor, currentName, onPick, onClose }: {
               className="w-full flex items-center gap-2 px-3 py-1.5 text-left"
               style={{ background: i === hi ? '#1e2535' : active ? '#1e3a5f' : 'transparent' }}>
               <span className="flex-1 truncate text-sm"
-                style={{ fontFamily: `"${f.name}"`, color: active ? '#93c5fd' : '#e2e8f0' }}>{f.name}</span>
+                style={{ fontFamily: fontStackFor(f), color: active ? '#93c5fd' : '#e2e8f0' }}>{f.name}</span>
               <span className="text-[9px] flex-shrink-0" style={{ color: '#475569' }}>{f.category}</span>
               {active && <span className="text-[10px] flex-shrink-0" style={{ color: '#3b82f6' }}>✓</span>}
             </button>

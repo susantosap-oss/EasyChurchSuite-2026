@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from 'react'
 export const FALLBACK_FONTS: { name: string; category: string }[] = [
   // Sans-serif — Inter ships with the app (globals.css), the others are Windows fonts
   { name: 'Inter',                 category: 'Sans-serif' },
+  { name: 'Plus Jakarta Sans',     category: 'Sans-serif' },
   { name: 'Segoe UI',              category: 'Sans-serif' },
   { name: 'Segoe UI Light',        category: 'Sans-serif' },
   { name: 'Segoe UI Semibold',     category: 'Sans-serif' },
@@ -61,11 +62,14 @@ export interface FontEntry { name: string; category: string }
 
 /** CSS font stack stored in TextStyle.fontFamily for a picked font */
 export function fontStackFor(entry: FontEntry): string {
+  // Plus Jakarta Sans ships with the app through next/font: reach it by its CSS variable
+  if (entry.name === 'Plus Jakarta Sans') return 'var(--font-jakarta), "Plus Jakarta Sans", sans-serif'
   return `"${entry.name}"${GENERIC_SUFFIX[entry.category] ?? ', sans-serif'}`
 }
 
 /** '"Segoe UI", sans-serif' → 'Segoe UI' */
 export function fontDisplayName(stack: string): string {
+  if (/^\s*var\(--font-jakarta\)/.test(stack)) return 'Plus Jakarta Sans'
   return stack.replace(/,.*$/, '').replace(/['"]/g, '').trim()
 }
 
@@ -189,7 +193,7 @@ export function FontPickerModal({ currentFont, onSelect, onClose }: Props) {
                 {/* Font name rendered in its own typeface */}
                 <span
                   className="flex-1 truncate text-sm"
-                  style={{ fontFamily: `"${entry.name}"`, color: isActive ? '#93c5fd' : '#e2e8f0' }}
+                  style={{ fontFamily: fontStackFor(entry), color: isActive ? '#93c5fd' : '#e2e8f0' }}
                 >
                   {entry.name}
                 </span>

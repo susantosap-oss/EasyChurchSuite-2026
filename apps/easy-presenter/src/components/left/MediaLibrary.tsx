@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { convertPdfToSlides } from '@/lib/pdfToSlides'
 import { useSpeakerDecks, markSpeakerDeck, unmarkSpeakerDeck, reloadSpeakerDecks } from '@/lib/speakerDecks'
+import { useBgMusic, playBgMusic, toggleBgMusic, forgetBgMusic } from '@/lib/bgMusic'
 
 export interface MediaFile {
   id: string
@@ -16,6 +17,9 @@ export interface MediaFile {
   /** PDF made from a PPTX: what happened to its fonts */
   fonts?: FontReport | null
 }
+
+/** A library entry: anything the service list takes, plus songs (background music only) */
+type LibFile = Omit<MediaFile, 'mediaType'> & { mediaType: MediaFile['mediaType'] | 'audio' }
 
 interface FontReport {
   used: string[]
@@ -40,7 +44,7 @@ interface Props {
 interface ServerMedia {
   file: string
   name: string
-  kind: 'image' | 'video' | 'pdf' | 'ppt'
+  kind: 'image' | 'video' | 'pdf' | 'ppt' | 'audio'
   size: number
   url: string
   playable?: boolean
@@ -49,31 +53,34 @@ interface ServerMedia {
   fonts?: FontReport | null
 }
 
-const TYPE_ICONS: Record<MediaFile['mediaType'], string> = {
+const TYPE_ICONS: Record<LibFile['mediaType'], string> = {
   image: '🖼',
   video: '🎬',
   ppt: '📊',
   pdf: '📄',
   slides: '📑',
+  audio: '🎵',
 }
 
-const TYPE_LABELS: Record<MediaFile['mediaType'], string> = {
+const TYPE_LABELS: Record<LibFile['mediaType'], string> = {
   image: 'Gambar',
   video: 'Video',
   ppt: 'PowerPoint',
   pdf: 'PDF',
   slides: 'Presentasi',
+  audio: 'Lagu',
 }
 
-// Convert-only containers (.avi / .mkv / .wmv …) are accepted and turned into MP4 by the server (FFmpeg)
-const ACCEPT_RE = /\.(jpe?g|png|webp|gif|mp4|mov|webm|m4v|avi|mkv|wmv|mpe?g|flv|3gp|m?ts|m2ts|pdf|pptx?)$/i
+// Convert-only containers (.avi / .mkv / .wmv …) are accepted and turned into MP4 by the server (FFmpeg).
+// Songs (MP3 / WAV …) play as background music on this PC.
+const ACCEPT_RE = /\.(jpe?g|png|webp|gif|mp4|mov|webm|m4v|avi|mkv|wmv|mpe?g|flv|3gp|m?ts|m2ts|pdf|pptx?|mp3|wav|m4a|ogg)$/i
 
-const fromServer = (m: ServerMedia): MediaFile => ({
+const fromServer = (m: ServerMedia): LibFile => ({
   id: m.file, name: m.name, url: m.url, mediaType: m.kind, size: m.size,
   playable: m.playable ?? true, job: m.job ?? null, fonts: m.fonts ?? null,
 })
 
-const isBusy = (f: MediaFile) => f.job?.state === 'queued' || f.job?.state === 'converting'
+const isBusy = (f: LibFile) => f.job?.state === 'queued' || f.job?.state === 'converting'
 
 /** Stream one file to the server with upload progress (0–1) */
 function uploadMedia(file: File, onProgress: (p: number) => void): Promise<ServerMedia> {
@@ -93,12 +100,12 @@ function uploadMedia(file: File, onProgress: (p: number) => void): Promise<Serve
   })
 }
 
-async function fetchList(): Promise<MediaFile[]> {
+async function fetchList(): Promise<LibFile[]> {
   const d = await fetch('/api/media/').then(r => r.json() as Promise<{ files?: ServerMedia[] }>)
   return (d.files ?? []).map(fromServer)
 }
 
-function statusText(file: MediaFile): string | null {
+function statusText(file: LibFile): string | null {
   const job = file.job
   if (file.mediaType === 'ppt') {
     if (job?.state === 'queued') return 'Antre konversi ke PDF…'
@@ -119,8 +126,9 @@ function statusText(file: MediaFile): string | null {
 export function MediaLibrary({ onAdd }: Props) {
   const speakerDecks = useSpeakerDecks()
   const speakerFiles = new Set(speakerDecks.map(d => d.file))
+  const music = useBgMusic()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [files, setFiles]           = useState<MediaFile[]>([])
+  const [files, setFiles]           = useState<LibFile[]>([])
   const [loading, setLoading]       = useState(true)
   const [uploads, setUploads]       = useState<{ name: string; progress: number }[]>([])
   const [pdfConv, setPdfConv]       = useState<{ id: string; done: number; total: number } | null>(null)
@@ -187,7 +195,7 @@ export function MediaLibrary({ onAdd }: Props) {
   }
 
   // Permanent delete (second click confirms)
-  const removeFile = async (file: MediaFile) => {
+  const removeFile = async (file: LibFile) => {
     if (confirmDel !== file.id) { setConfirmDel(file.id); return }
     setConfirmDel(null)
     try {
@@ -195,6 +203,7 @@ export function MediaLibrary({ onAdd }: Props) {
       const res = await fetch(`/api/media/${encodeURIComponent(file.id)}`, { method: 'DELETE' })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       setFiles(prev => prev.filter(f => f.id !== file.id))
+      forgetBgMusic(file.id)
       if (speakerFiles.has(file.id)) void unmarkSpeakerDeck(file.id).catch(() => {})
     } catch (err) {
       setError(`Gagal menghapus: ${err instanceof Error ? err.message : 'error'}`)
@@ -202,7 +211,7 @@ export function MediaLibrary({ onAdd }: Props) {
   }
 
   // PDF → one image per page (stored on the server)
-  const renderPdf = async (file: MediaFile): Promise<string[]> => {
+  const renderPdf = async (file: LibFile): Promise<string[]> => {
     setPdfConv({ id: file.id, done: 0, total: 0 })
     try {
       const blob = await fetch(file.url).then(r => r.blob())
@@ -218,7 +227,7 @@ export function MediaLibrary({ onAdd }: Props) {
   }
 
   // PDF added as a presentation (page-by-page slides); pages already rendered for the Speaker are reused
-  const addPdf = async (file: MediaFile) => {
+  const addPdf = async (file: LibFile) => {
     setError('')
     try {
       const marked = speakerDecks.find(d => d.file === file.id && d.pages.length)
@@ -230,7 +239,7 @@ export function MediaLibrary({ onAdd }: Props) {
   }
 
   // [v] Speaker — the file appears on the Speaker remote; PDFs are rendered once, here
-  const toggleSpeaker = async (file: MediaFile) => {
+  const toggleSpeaker = async (file: LibFile) => {
     setError('')
     try {
       if (speakerFiles.has(file.id)) { await unmarkSpeakerDeck(file.id); return }
@@ -245,7 +254,7 @@ export function MediaLibrary({ onAdd }: Props) {
   }
 
   // PPTX / PPT → PDF on this PC (retry after installing LibreOffice / activating PowerPoint)
-  const convertToPdf = async (file: MediaFile) => {
+  const convertToPdf = async (file: LibFile) => {
     setError('')
     try {
       const res  = await fetch('/api/media/convert/', {
@@ -259,9 +268,10 @@ export function MediaLibrary({ onAdd }: Props) {
     }
   }
 
-  const handleAdd = (file: MediaFile) => {
+  const handleAdd = (file: LibFile) => {
+    if (file.mediaType === 'audio') return
     if (file.mediaType === 'pdf') { void addPdf(file); return }
-    onAdd(file)
+    onAdd({ ...file, mediaType: file.mediaType })
   }
 
   const formatSize = (bytes: number) => {
@@ -283,14 +293,14 @@ export function MediaLibrary({ onAdd }: Props) {
           <div className="text-2xl">📁</div>
           <p className="text-xs font-medium" style={{ color: '#94a3b8' }}>Drag &amp; drop atau klik pilih</p>
           <p className="text-[10px] text-center px-2" style={{ color: '#64748b' }}>
-            JPG · PNG · MP4 · MOV · WebM · PDF — AVI/MKV/WMV otomatis dikonversi
+            JPG · PNG · MP4 · MOV · WebM · PDF — AVI/MKV/WMV otomatis dikonversi<br />MP3 · WAV = lagu (musik latar di PC ini)
           </p>
         </div>
         <input
           ref={fileRef}
           type="file"
           multiple
-          accept="image/*,video/*,.avi,.mkv,.wmv,.mpg,.mpeg,.flv,.3gp,.ts,.mts,.m2ts,.ppt,.pptx,.pdf,application/pdf"
+          accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.avi,.mkv,.wmv,.mpg,.mpeg,.flv,.3gp,.ts,.mts,.m2ts,.ppt,.pptx,.pdf,application/pdf"
           className="hidden"
           onChange={handleFileChange}
         />
@@ -329,6 +339,8 @@ export function MediaLibrary({ onAdd }: Props) {
           const blocked    = busy || file.playable === false || file.mediaType === 'ppt'
           const status     = statusText(file)
           const forSpeaker = speakerFiles.has(file.id)
+          const isAudio    = file.mediaType === 'audio'
+          const isPlaying  = isAudio && music.file === file.id && music.playing
           return (
             <div
               key={file.id}
@@ -358,9 +370,11 @@ export function MediaLibrary({ onAdd }: Props) {
                   style={{ color: conv || busy ? '#fbbf24' : file.job?.state === 'error' ? '#fca5a5' : '#64748b' }}>
                   {conv
                     ? `Mengonversi halaman ${conv.done}/${conv.total || '…'}`
-                    : status ?? `${TYPE_LABELS[file.mediaType]} · ${formatSize(file.size)}`}
+                    : isAudio && music.file === file.id
+                      ? (isPlaying ? '▶ Sedang diputar' : '⏸ Dijeda')
+                      : status ?? `${TYPE_LABELS[file.mediaType]} · ${formatSize(file.size)}`}
                 </div>
-                {!blocked && (
+                {!blocked && !isAudio && (
                   <button
                     onClick={() => void toggleSpeaker(file)}
                     disabled={!!pdfConv}
@@ -404,7 +418,17 @@ export function MediaLibrary({ onAdd }: Props) {
               </div>
 
               {/* Actions */}
-              <div className={`gap-1 flex-shrink-0 ${conv || confirming ? 'flex' : 'hidden group-hover:flex'}`}>
+              <div className={`gap-1 flex-shrink-0 ${conv || confirming || isPlaying ? 'flex' : 'hidden group-hover:flex'}`}>
+                {!confirming && isAudio && (
+                  <button
+                    onClick={() => (music.file === file.id ? toggleBgMusic() : playBgMusic({ id: file.id, name: file.name.replace(/\.[^.]+$/, ''), url: file.url }))}
+                    title={music.file === file.id ? (isPlaying ? 'Jeda' : 'Lanjutkan') : 'Putar sebagai musik latar (slide tetap bisa diganti)'}
+                    className="text-[9px] px-2 py-1 rounded"
+                    style={{ background: isPlaying ? '#15803d' : '#1d4ed8', color: 'white' }}
+                  >
+                    {isPlaying ? '⏸ Jeda' : '▶ Putar'}
+                  </button>
+                )}
                 {!confirming && file.mediaType === 'ppt' && !busy && (
                   <button
                     onClick={() => void convertToPdf(file)}
@@ -415,7 +439,7 @@ export function MediaLibrary({ onAdd }: Props) {
                     → PDF
                   </button>
                 )}
-                {!confirming && file.mediaType !== 'ppt' && (
+                {!confirming && file.mediaType !== 'ppt' && !isAudio && (
                   <button
                     onClick={() => handleAdd(file)}
                     disabled={!!pdfConv || blocked}

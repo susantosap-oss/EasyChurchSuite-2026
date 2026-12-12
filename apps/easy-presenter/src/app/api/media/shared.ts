@@ -3,7 +3,7 @@ import { getDataDir } from '@/lib/db.server'
 import { MEDIA_MIME } from '@/lib/fileServe'
 import { CONVERT_ONLY_EXT } from '@/lib/ffmpeg.server'
 
-export type MediaKind = 'image' | 'video' | 'pdf' | 'ppt'
+export type MediaKind = 'image' | 'video' | 'pdf' | 'ppt' | 'audio'
 
 /** Media library files (left panel → Media), stored in data/media */
 export function mediaDir(): string {
@@ -15,12 +15,17 @@ export const MEDIA_LIB_MIME: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.ppt': 'application/vnd.ms-powerpoint',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  // Songs: played as background music on the operator PC (not shown on the output)
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg',
 }
+
+const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.ogg'])
 
 export function mediaKind(name: string): MediaKind | null {
   const ext = extname(name).toLowerCase()
   if (ext === '.pdf') return 'pdf'
   if (ext === '.ppt' || ext === '.pptx') return 'ppt'
+  if (AUDIO_EXT.has(ext)) return 'audio'
   if (CONVERT_ONLY_EXT.has(ext)) return 'video'
   const mime = MEDIA_MIME[ext]
   if (!mime) return null

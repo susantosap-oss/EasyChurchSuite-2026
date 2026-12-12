@@ -5,6 +5,7 @@ import { SchedulePanel } from './SchedulePanel'
 import { SongLibrary } from './SongLibrary'
 import { ScriptureSearch } from './ScriptureSearch'
 import type { ScriptureAddPayload, ScriptureFollow } from './ScriptureSearch'
+import { BgMusicBar } from './BgMusicBar'
 import { MediaLibrary } from './MediaLibrary'
 import { MandarinLibrary } from './MandarinLibrary'
 import type { MediaFile } from './MediaLibrary'
@@ -149,6 +150,7 @@ export function LeftPanel({
             )}
             {libTab === 'media'     && <MediaLibrary onAdd={onAddMedia} />}
           </div>
+          <BgMusicBar />
         </div>
       </div>
 

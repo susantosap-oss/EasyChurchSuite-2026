@@ -599,10 +599,10 @@ ${name}` }],
     const existing = items.find(i => i.id === id)
     if (existing) { setActiveItemId(id); setActiveSlideId(existing.slides[0]!.id); return }
     const list = await fetch('/api/media/').then(r => r.json() as Promise<{
-      files?: { file: string; name: string; kind: MediaFile['mediaType']; url: string; playable?: boolean }[]
+      files?: { file: string; name: string; kind: MediaFile['mediaType'] | 'audio'; url: string; playable?: boolean }[]
     }>)
     const m = list.files?.find(f => f.file === file)
-    if (!m || m.kind === 'ppt' || m.playable === false) return
+    if (!m || m.kind === 'ppt' || m.kind === 'audio' || m.playable === false) return
     let media: MediaFile = { id: m.file, name: m.name, url: m.url, size: 0, mediaType: m.kind }
     if (m.kind === 'pdf') {
       const deck  = speakerDecks.find(d => d.file === m.file && d.pages.length)
@@ -985,6 +985,7 @@ ${name}` }],
               onClearProps={handleClearProps}
               hiddenEverywhere={!propsOn.display1 && !propsOn.display2}
               subtitleClash={subtitleClash.map(n => `Display ${n}`)}
+              chromaKey={([1, 2] as const).map(n => (propsOn[`display${n}`] ? chromaColor(appSettings.output[`display${n}`]) : null)).find(c => c != null) ?? null}
             />
           }
           isEmpty={isEmpty}

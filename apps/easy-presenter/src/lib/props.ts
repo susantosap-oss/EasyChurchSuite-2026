@@ -2,7 +2,8 @@
 // backgrounds change. The library lives in SQLite (presenter_props); which props are ON is operator
 // session state only. No React here.
 
-export type PropKind = 'image' | 'text' | 'lowerThird'
+export type PropKind = 'image' | 'text' | 'lowerThird' | 'lowerThird2'
+export const PROP_KINDS: PropKind[] = ['image', 'text', 'lowerThird', 'lowerThird2']
 /** 9 anchor points: t/m/b (top / middle / bottom) + l/c/r (left / centre / right) */
 export type PropAnchor = 'tl' | 'tc' | 'tr' | 'ml' | 'mc' | 'mr' | 'bl' | 'bc' | 'br'
 
@@ -31,10 +32,46 @@ export interface PropDef {
   bold?: boolean
   /** Box behind text / the lower third bar ('' = none) */
   boxColor?: string
+  /** lower third (2): up to 5 lines, each with its own font and size (empty lines are not shown) */
+  lines?: PropLine[]
+  /** lower third (2): text alignment inside the bar */
+  align?: PropAlign
 }
 
-export const PROP_KIND_LABEL: Record<PropKind, string> = { image: 'Gambar', text: 'Teks', lowerThird: 'Lower Third' }
-export const PROP_KIND_ICON: Record<PropKind, string> = { image: '🖼', text: 'T', lowerThird: '▭' }
+export type PropAlign = 'left' | 'center' | 'right'
+
+export interface PropLine {
+  text: string
+  /** CSS font stack */
+  fontFamily: string
+  /** px @1920 */
+  size: number
+  bold: boolean
+  /** Space above this line (from the line before it), px @1920 — not used on the first line */
+  gapAbove?: number
+}
+
+/** Plus Jakarta Sans ships with the app (next/font, works offline): its CSS variable, then the name */
+export const JAKARTA_STACK = 'var(--font-jakarta), "Plus Jakarta Sans", sans-serif'
+export const LOWER_THIRD2_LINES = 5
+
+export function defaultLines(): PropLine[] {
+  const sizes = [56, 36, 30, 30, 30]
+  const texts = ['Nama', 'Jabatan', '', '', '']
+  return sizes.map((size, i) => ({ text: texts[i]!, fontFamily: JAKARTA_STACK, size, bold: true, gapAbove: 4 }))
+}
+
+/** Always exactly 5 lines (older / partial data padded with the defaults) */
+export function propLines(p: Pick<PropDef, 'lines'>): PropLine[] {
+  const d = defaultLines()
+  return d.map((def, i) => {
+    const l = p.lines?.[i]
+    return l ? { ...def, ...l } : p.lines ? { ...def, text: '' } : def
+  })
+}
+
+export const PROP_KIND_LABEL: Record<PropKind, string> = { image: 'Gambar', text: 'Teks', lowerThird: 'Lower Third', lowerThird2: 'Lower Third (2)' }
+export const PROP_KIND_ICON: Record<PropKind, string> = { image: '🖼', text: 'T', lowerThird: '▭', lowerThird2: '☰' }
 
 export const ANCHORS: PropAnchor[] = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br']
 
@@ -47,6 +84,8 @@ export function defaultProp(kind: PropKind): Omit<PropDef, 'id'> {
       return { ...base, name: 'LIVE', text: 'LIVE', anchor: 'tl', offsetX: 48, offsetY: 40, size: 40, color: '#ffffff', boxColor: '#dc2626' }
     case 'lowerThird':
       return { ...base, name: 'Lower Third', text: 'Nama', subtitle: 'Jabatan', anchor: 'bl', offsetX: 96, offsetY: 120, size: 52, boxColor: '#1e3a8a', fadeInMs: 500 }
+    case 'lowerThird2':
+      return { ...base, name: 'Lower Third (2)', fontFamily: JAKARTA_STACK, lines: defaultLines(), align: 'left', anchor: 'bl', offsetX: 96, offsetY: 120, size: 56, boxColor: '#1e3a8a', fadeInMs: 500 }
   }
 }
 
@@ -68,7 +107,7 @@ export function anchorStyle(p: Pick<PropDef, 'anchor' | 'offsetX' | 'offsetY'>, 
 
 /** Parse a stored row's JSON, falling back to the kind's defaults for missing fields */
 export function propFromRow(row: { id: number; name: string; kind: string; is_logo: number; data: string | null }): PropDef {
-  const kind = (['image', 'text', 'lowerThird'].includes(row.kind) ? row.kind : 'text') as PropKind
+  const kind = ((PROP_KINDS as string[]).includes(row.kind) ? row.kind : 'text') as PropKind
   let data: Partial<PropDef> = {}
   try { data = row.data ? JSON.parse(row.data) as Partial<PropDef> : {} } catch { /* keep defaults */ }
   return { ...defaultProp(kind), ...data, id: String(row.id), name: row.name, kind, isLogo: !!row.is_logo }

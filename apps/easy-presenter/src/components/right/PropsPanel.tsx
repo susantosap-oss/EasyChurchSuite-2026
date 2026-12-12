@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { defaultProp, PROP_KIND_ICON, PROP_KIND_LABEL, type PropDef, type PropKind } from '@/lib/props'
+import { defaultProp, propLines, PROP_KINDS, PROP_KIND_ICON, PROP_KIND_LABEL, type PropDef, type PropKind } from '@/lib/props'
 import { ContextMenu, menuPosFrom, type MenuPos } from '../shared/ContextMenu'
 import { PropEditModal } from './PropEditModal'
 import type { PropsApi } from './useProps'
@@ -18,10 +18,12 @@ interface Props {
   hiddenEverywhere: boolean
   /** Outputs where lyrics run in subtitle mode at the bottom while a bottom prop (lower third) is on */
   subtitleClash: string[]
+  /** Key colour of a chroma output that shows props (null = none) — for the editor's preview / warnings */
+  chromaKey: string | null
 }
 
 /** Props tab: library of props, each with its own ON/OFF; ⭐ Logo and Clear Props on top */
-export function PropsPanel({ api, activeIds, onToggle, logoOn, hasLogo, onLogo, onClearProps, hiddenEverywhere, subtitleClash }: Props) {
+export function PropsPanel({ api, activeIds, onToggle, logoOn, hasLogo, onLogo, onClearProps, hiddenEverywhere, subtitleClash, chromaKey }: Props) {
   const [editing, setEditing] = useState<PropDef | Omit<PropDef, 'id'> | null>(null)
   const [menu, setMenu] = useState<{ prop: PropDef; idx: number; pos: MenuPos } | null>(null)
   const [error, setError] = useState('')
@@ -75,7 +77,7 @@ export function PropsPanel({ api, activeIds, onToggle, logoOn, hasLogo, onLogo, 
               <div className="flex-1 min-w-0">
                 <div className="text-xs truncate" style={{ color: '#f1f5f9' }}>{p.isLogo && '⭐ '}{p.name}</div>
                 <div className="text-[9px] truncate" style={{ color: '#64748b' }}>
-                  {p.kind === 'image' ? PROP_KIND_LABEL.image : p.kind === 'lowerThird' ? `${p.text ?? ''} · ${p.subtitle ?? ''}` : p.text}
+                  {p.kind === 'image' ? PROP_KIND_LABEL.image : p.kind === 'lowerThird' ? `${p.text ?? ''} · ${p.subtitle ?? ''}` : p.kind === 'lowerThird2' ? propLines(p).map(l => l.text.trim()).filter(Boolean).join(' · ') : p.text}
                 </div>
               </div>
               <button onClick={() => setEditing(p)} className="text-[11px] px-1" style={{ color: '#64748b' }} title="Edit">✎</button>
@@ -89,8 +91,8 @@ export function PropsPanel({ api, activeIds, onToggle, logoOn, hasLogo, onLogo, 
         })}
       </div>
 
-      <div className="flex gap-1 px-2 py-2 flex-shrink-0" style={{ borderTop: '1px solid #2a3347' }}>
-        {(['image', 'text', 'lowerThird'] as PropKind[]).map(k => (
+      <div className="grid grid-cols-2 gap-1 px-2 py-2 flex-shrink-0" style={{ borderTop: '1px solid #2a3347' }}>
+        {PROP_KINDS.map(k => (
           <button key={k} onClick={() => add(k)} className="flex-1 text-[10px] px-1.5 py-1 rounded"
             style={{ background: '#1e2535', color: '#cbd5e1', border: '1px solid #2a3347' }}>+ {PROP_KIND_LABEL[k]}</button>
         ))}
@@ -109,6 +111,7 @@ export function PropsPanel({ api, activeIds, onToggle, logoOn, hasLogo, onLogo, 
       {editing && (
         <PropEditModal
           initial={editing}
+          chromaKey={chromaKey}
           onSave={async p => { if ('id' in p) await api.update(p); else await api.create(p) }}
           onClose={() => setEditing(null)}
         />

@@ -9,12 +9,17 @@ const decode = (s: string) => s
   .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
   .replace(/&amp;/g, '&')
 
-/** "1. Hosana In The Highest ( New ) - Mandarin.pptx" → "Hosana In The Highest (New)" */
+// File-name tags that say what the file is, not which song: "- Mandarin & Indonesia - BG"
+const TAG = '(?:mandarin|chinese|中文|华语|國語|国语|indonesia|indonesian|indo|bg|background|resize)'
+const TRAILING_TAGS = new RegExp(`(?:\\s*[-–]\\s*${TAG}(?:\\s*(?:&|\\+|,|dan|and)\\s*${TAG})*)+\\s*$`, 'i')
+
+/** "1. Hosana In The Highest ( New ) - Mandarin.pptx" → "Hosana In The Highest (New)",
+ *  "R1-Allah Bangkit ( Reff Only ) - Mandarin & Indonesia - BG.pptx" → "Allah Bangkit (Reff Only)" */
 const baseName = (name: string) => name
   .replace(/\.[^.]+$/, '')
   .replace(/_+/g, ' ')
-  .replace(/^\s*\d+\s*[.)-]\s*/, '')                                  // order number in the service list
-  .replace(/\s*[-–]\s*(mandarin|chinese|中文|华语|國語|国语)\s*$/i, '')
+  .replace(/^\s*[A-Za-z]{0,2}\d+\s*[.)-]\s*/, '')                     // order number in the service list (1. / R1-)
+  .replace(TRAILING_TAGS, '')
   .replace(/\(\s+/g, '(').replace(/\s+\)/g, ')')
   .replace(/\s+/g, ' ')
   .trim()
@@ -30,6 +35,19 @@ function paragraphText(xml: string, ns: 'w' | 'a'): string {
     else out += ' '
   }
   return out
+}
+
+/** Does this slide line name the same song as the file name? (most of its words / 汉字 appear in it) */
+function looksLikeTitle(line: string, fileTitle: string): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const a = norm(line), b = norm(fileTitle)
+  if (!a || !b) return false
+  const flat = (s: string) => s.replace(/\s+/g, '')
+  if (flat(b).includes(flat(a)) || flat(a).includes(flat(b))) return true
+  // 汉字 have no spaces: compare per character; other scripts per word
+  const units = (s: string) => /\p{Script=Han}/u.test(s) ? [...flat(s)] : s.split(' ').filter(w => w.length > 1)
+  const ua = units(a), ub = new Set(units(b))
+  return ua.length > 0 && ua.filter(u => ub.has(u)).length / ua.length >= 0.6
 }
 
 // ── PowerPoint: 1 file = 1 song, 1 slide = 1 slide ──
@@ -59,13 +77,14 @@ async function readPptx(file: File): Promise<ZhSongDraft[]> {
       .map(l => l.trim()).filter(Boolean)
     if (lines.length) slides.push(lines)
   }
-  // A title-only first slide (no 汉字 lyric pairs, 1–2 lines) is the song title, not a lyric slide
+  // A first slide is the song title (not a lyric slide) only when it is short AND its words match the
+  // file name: a short Indonesian-only lyric slide ("Kerahkanlah kekuatan-Mu ya Allah") must stay a slide
   let title = baseName(file.name)
   if (slides.length > 1 && slides[0]!.length <= 2 && !slides[0]!.some(l => l.length > 40)) {
     const first = slides[0]!
-    // …unless it is one short lyric line with its pinyin (e.g. 哈利路亚 / hā lì lù yà)
+    // …never one short lyric line with its pinyin (e.g. 哈利路亚 / hā lì lù yà)
     const lyricPair = first.length === 2 && isHanziLine(first[0]!) && isPinyinOf(first[1]!, first[0]!)
-    if (!lyricPair) { title = first.join(' / '); slides.shift() }
+    if (!lyricPair && looksLikeTitle(first[0]!, title)) { title = first.join(' / '); slides.shift() }
   }
   return [{ title, source: file.name, slides: slides.map((l, i) => parseZhSlide(l, `Slide ${i + 1}`)) }]
 }

@@ -125,6 +125,16 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .prp.on{border-color:#16a34a;background:#052e16}.prp.on b{background:#16a34a;color:#fff}
 .logo{width:100%;padding:12px;margin-bottom:10px;border-radius:10px;background:#1e293b;border:1px solid #334155;color:#fbbf24;font-size:15px;font-weight:700}
 .logo.on{background:#a16207;border-color:#ca8a04;color:#fef3c7}
+/* Stage tab: message + timer */
+.smsg{display:flex;align-items:center;gap:8px;padding:10px 12px;margin-bottom:8px;border-radius:10px;background:#3b2a0b;border:1px solid #a16207}
+.smsg span{flex:1;min-width:0;font-weight:700;color:#fde047;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.smsg button{padding:8px 12px;border-radius:8px;background:#7f1d1d;color:#fecaca;font-weight:700}
+.spre{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+.spre button{padding:12px 6px;border-radius:10px;background:#0f172a;border:1px solid #334155;font-size:14px;font-weight:600}
+.spre button.on{background:#a16207;border-color:#ca8a04;color:#fef3c7}
+.stv{text-align:center;font-size:40px;font-weight:800;font-variant-numeric:tabular-nums;padding:8px;margin-bottom:8px;border-radius:10px;background:#000;color:#4ade80}
+.stv.warn{color:#facc15}.stv.over{color:#ef4444}.stv.pause{opacity:.55}
+.r2b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 /* Landscape (default for the remote): two columns */
 @media (orientation:landscape){
   .main{flex-direction:row}
@@ -150,6 +160,111 @@ var ROLE = window.__ROLE, KEY = window.__KEY;
 var S = null, tab = 'slides', scale = 1;
 var B = { v: 'TB', versions: [], q: '', res: null, err: '', busy: false };
 var M = { files: null, err: '', opening: '' };
+// Stage tab: message to the pulpit screen (presets, blink) and the Stage timer
+var SG = { flash: true, text: '' }, offset = 0;
+var PRESETS = ['Ulang Chorus', 'Satu kali lagi', 'Pendek saja', 'Waktu habis'];
+function tElapsed(t, n) { return t.accumulatedMs + (t.running && t.startedAt != null ? Math.max(0, n - t.startedAt) : 0) }
+function tUntil(u, n) {
+  var m = /^(\\d{1,2}):(\\d{2})$/.exec(String(u || '').trim()), d = new Date(n);
+  d.setHours(m ? +m[1] : 0, m ? +m[2] : 0, 0, 0);
+  if (d.getTime() < n - 12 * 3600000) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+function tRead(t) {
+  var n = Date.now() + offset;
+  if (t.mode === 'stopwatch') return { ms: tElapsed(t, n), st: '' };
+  var ms = t.mode === 'until' ? tUntil(t.until, n) - n : t.durationMs - tElapsed(t, n);
+  return { ms: ms, st: ms < 0 ? 'over' : ms < 120000 ? 'warn' : '' };
+}
+function tFmt(ms) {
+  var neg = ms < 0, total = neg ? Math.floor(-ms / 1000) : Math.ceil(ms / 1000);
+  var h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  var p = function (x) { return (x < 10 ? '0' : '') + x };
+  return (neg ? '-' : '') + (h ? h + ':' + p(m) : p(m)) + ':' + p(s);
+}
+function stageTick() {
+  var v = $('stv'), t = S && S.stage && S.stage.timer;
+  if (!v) return;
+  if (!t) { v.className = 'stv'; v.textContent = '--:--'; return }
+  var r = tRead(t);
+  v.className = 'stv ' + r.st + (t.mode !== 'until' && !t.running ? ' pause' : '');
+  v.textContent = tFmt(r.ms);
+}
+function timer(a) { send({ type: 'timer', timer: a }) }
+function renderStage(list) {
+  if (!S) { list.appendChild(el('div', 'empty', 'Menghubungkan…')); return }
+  var st = S.stage || { message: null, timer: null }, m = st.message, t = st.timer;
+  list.appendChild(el('div', 'lh', 'PESAN KE PANGGUNG (hanya di Stage)'));
+  if (m) {
+    var cur = el('div', 'smsg');
+    cur.appendChild(el('span', null, (m.flash ? '⚡ ' : '') + m.text));
+    var del = el('button', null, 'Hapus');
+    del.onclick = function () { send({ type: 'stageClear' }) };
+    cur.appendChild(del);
+    list.appendChild(cur);
+  }
+  var f = el('div', 'srch');
+  var inp = el('input'); inp.placeholder = 'Tulis pesan…'; inp.maxLength = 120; inp.value = SG.text;
+  inp.oninput = function () { SG.text = inp.value };
+  var go = el('button', null, 'Kirim');
+  var sendMsg = function (txt) { txt = String(txt || '').trim(); if (txt) send({ type: 'stageMessage', text: txt, flash: SG.flash }) };
+  go.onclick = function () { sendMsg(SG.text); SG.text = ''; inp.value = ''; inp.blur() };
+  inp.onkeydown = function (e) { if (e.key === 'Enter') go.onclick() };
+  f.appendChild(inp); f.appendChild(go); list.appendChild(f);
+  var pr = el('div', 'spre');
+  PRESETS.forEach(function (p) {
+    var b = el('button', m && m.text === p ? 'on' : '', p);
+    b.onclick = function () { sendMsg(p) };
+    pr.appendChild(b);
+  });
+  list.appendChild(pr);
+  var fl = el('button', 'ver' + (SG.flash ? ' on' : ''), SG.flash ? '⚡ Berkedip: ON' : 'Berkedip: OFF');
+  fl.style.marginBottom = '12px';
+  fl.onclick = function () { SG.flash = !SG.flash; render() };
+  list.appendChild(fl);
+
+  list.appendChild(el('div', 'lh', 'TIMER' + (t && t.label ? ' · ' + t.label : '')));
+  var v = el('div', 'stv'); v.id = 'stv'; list.appendChild(v);
+  var modes = el('div', 'vers');
+  [['duration', 'Durasi'], ['until', 'Sampai jam'], ['stopwatch', 'Stopwatch']].forEach(function (x) {
+    var b = el('button', 'ver' + (t && t.mode === x[0] ? ' on' : ''), x[1]);
+    b.onclick = function () { timer({ action: 'set', mode: x[0] }) };
+    modes.appendChild(b);
+  });
+  list.appendChild(modes);
+  var mode = t ? t.mode : 'duration';
+  if (mode === 'duration') {
+    var pre = el('div', 'vers');
+    [5, 10, 30].forEach(function (n) {
+      var b = el('button', 'ver' + (t && t.durationMs === n * 60000 ? ' on' : ''), n + ' mnt');
+      b.onclick = function () { timer({ action: 'set', mode: 'duration', minutes: n }) };
+      pre.appendChild(b);
+    });
+    list.appendChild(pre);
+  }
+  if (mode === 'until') {
+    var u = el('div', 'srch');
+    var ti = el('input'); ti.type = 'time'; ti.value = (t && t.until) || '09:00';
+    var ok = el('button', null, 'Set');
+    ok.onclick = function () { if (ti.value) timer({ action: 'set', mode: 'until', until: ti.value }) };
+    u.appendChild(ti); u.appendChild(ok); list.appendChild(u);
+  } else {
+    var row = el('div', 'r2b');
+    var a = el('button', 'btn ' + (t && t.running ? 'on' : 'go'), t && t.running ? '⏸ Jeda' : '▶ Mulai');
+    a.onclick = function () { timer({ action: t && t.running ? 'pause' : 'start' }) };
+    var r = el('button', 'btn', '↺ Reset');
+    r.onclick = function () { timer({ action: 'reset' }) };
+    row.appendChild(a); row.appendChild(r); list.appendChild(row);
+  }
+  if (t) {
+    var off = el('button', 'ver', '✕ Matikan timer');
+    off.style.marginTop = '10px';
+    off.onclick = function () { timer({ action: 'off' }) };
+    list.appendChild(off);
+  }
+  stageTick();
+}
+
 try { scale = parseFloat(localStorage.getItem('ec-scale') || '1') || 1 } catch (e) {}
 var $ = function (id) { return document.getElementById(id) };
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
@@ -183,17 +298,21 @@ function renderOperator() {
   $('t4').className = 'tab' + (tab === 'media' ? ' on' : '');
   $('t5').className = 'tab' + (tab === 'bg' ? ' on' : '');
   $('t6').className = 'tab' + (tab === 'props' ? ' on' : '');
+  $('t7').className = 'tab' + (tab === 'stage' ? ' on' : '');
   renderAnim();
   var pim = $('pvim');
   if (live && S.liveImage) { if (pim.getAttribute('data-u') !== S.liveImage) { pim.setAttribute('data-u', S.liveImage); pim.src = imgUrl(S.liveImage) } $('pv').className += ' pic' }
   var list = $('ls');
   // Keep the search box (and the phone keyboard) alone while live updates arrive
   if (tab === 'bible' && list.querySelector('input') === document.activeElement) return;
+  // Typing a stage message: keep the box; the timer still ticks
+  if (tab === 'stage' && list.querySelector('input') === document.activeElement) return;
   list.textContent = '';
   if (tab === 'bible') { renderBible(list); return }
   if (tab === 'media') { renderMedia(list); return }
   if (tab === 'bg') { renderBg(list); return }
   if (tab === 'props') { renderProps(list); return }
+  if (tab === 'stage') { renderStage(list); return }
   if (!S) { list.appendChild(el('div', 'empty', 'Menghubungkan…')); return }
   if (tab === 'slides') {
     if (!S.slides.length) { list.appendChild(el('div', 'empty', 'Belum ada item dipilih')); return }
@@ -534,7 +653,7 @@ function connect() {
   var es = new EventSource('/events?k=' + encodeURIComponent(KEY));
   es.onopen = function () { $('dot').className = 'dot on'; $('off').className = 'off' };
   es.onerror = function () { $('dot').className = 'dot'; $('off').className = 'off show' };
-  es.onmessage = function (e) { try { var d = JSON.parse(e.data); S = d && d.items ? d : null; render() } catch (x) {} };
+  es.onmessage = function (e) { try { var d = JSON.parse(e.data); if (d && d.now) offset = d.now - Date.now(); S = d && d.items ? d : null; render() } catch (x) {} };
 }
 
 function tick() {
@@ -556,6 +675,8 @@ document.addEventListener('DOMContentLoaded', function () {
     $('t4').onclick = function () { tab = 'media'; M.files = null; render() };
     $('t5').onclick = function () { tab = 'bg'; render() };
     $('t6').onclick = function () { tab = 'props'; render() };
+    $('t7').onclick = function () { tab = 'stage'; render() };
+    setInterval(function () { if (tab === 'stage') stageTick() }, 1000);
   } else {
     $('zm').onclick = function () { scale = Math.max(0.5, scale - 0.1); try { localStorage.setItem('ec-scale', scale) } catch (e) {} fitLive() };
     $('zp').onclick = function () { scale = Math.min(2, scale + 0.1); try { localStorage.setItem('ec-scale', scale) } catch (e) {} fitLive() };
@@ -581,7 +702,7 @@ const OPERATOR_BODY = `
 <div class="row r3"><button class="btn go" id="go">● Go Live</button><button class="btn" id="bl">Blank</button><button class="btn clr" id="cl">Clear</button></div>
 <div class="anim hide" id="an"><small id="anl">ANIMASI TEKS</small><div class="ach" id="ach"></div></div>
 </div><div class="colB">
-<div class="tabs"><button class="tab on" id="t1">Slide</button><button class="tab" id="t2">Urutan</button><button class="tab" id="t3">Alkitab</button><button class="tab" id="t4">Media</button><button class="tab" id="t5">BG</button><button class="tab" id="t6">Props</button></div>
+<div class="tabs"><button class="tab on" id="t1">Slide</button><button class="tab" id="t2">Urutan</button><button class="tab" id="t3">Alkitab</button><button class="tab" id="t4">Media</button><button class="tab" id="t5">BG</button><button class="tab" id="t6">Props</button><button class="tab" id="t7">Stage</button></div>
 <div class="list" id="ls"></div>
 </div></div>
 `

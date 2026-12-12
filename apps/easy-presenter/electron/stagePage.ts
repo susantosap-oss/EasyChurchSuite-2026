@@ -33,6 +33,8 @@ body{display:flex;flex-direction:column;padding:1.6vh 2vw;gap:1.4vh}
 .ref{color:#fde047;font-weight:700;margin-bottom:.4em;text-align:center}
 .txt{white-space:pre-line;text-align:center;font-weight:700;line-height:1.18;width:100%}
 .box img{max-width:100%;max-height:100%;object-fit:contain}
+.in{width:100%;flex-shrink:0;display:flex;flex-direction:column;align-items:center}
+.nxb .in{align-items:flex-start}
 .dim{color:#475569 !important;font-weight:600}
 .nx{flex-shrink:0;display:flex;gap:2vw;align-items:stretch;height:21vh;border-top:.3vh solid #1f2937;padding-top:1.2vh}
 .nx .cap{margin:0 0 .6vh}
@@ -91,8 +93,10 @@ function fill(box, s, empty) {
   box.innerHTML = '';
   if (!s) { var e = document.createElement('div'); e.className = 'txt dim'; e.textContent = empty; box.appendChild(e); return null }
   if (s.image) { var im = document.createElement('img'); im.src = imgUrl(s.image); im.alt = ''; box.appendChild(im); return null }
-  if (s.reference) { var r = document.createElement('div'); r.className = 'ref'; r.textContent = s.reference; box.appendChild(r) }
-  var x = document.createElement('div'); x.className = 'txt'; x.textContent = s.text || ''; box.appendChild(x);
+  var inner = document.createElement('div'); inner.className = 'in';
+  if (s.reference) { var r = document.createElement('div'); r.className = 'ref'; r.textContent = s.reference; inner.appendChild(r) }
+  var x = document.createElement('div'); x.className = 'txt'; x.textContent = s.text || ''; inner.appendChild(x);
+  box.appendChild(inner);
   return x;
 }
 
@@ -110,12 +114,13 @@ function light(hex) {
 // Largest font size (vh) at which the text still fits its box
 function fit(box, txt, maxVh, minVh) {
   if (!txt) return;
-  var ref = box.querySelector('.ref'), lo = minVh, hi = maxVh, best = minVh, H = box.clientHeight, W = box.clientWidth;
-  for (var i = 0; i < 9; i++) {
+  // Measure the content block itself: a centred box hides overflow on both sides
+  var inner = txt.parentNode, ref = box.querySelector('.ref'), lo = minVh, hi = maxVh, best = minVh, H = box.clientHeight, W = box.clientWidth;
+  for (var i = 0; i < 10; i++) {
     var mid = (lo + hi) / 2;
     txt.style.fontSize = mid + 'vh';
     if (ref) ref.style.fontSize = (mid * 0.75) + 'vh';
-    if (box.scrollHeight <= H + 1 && txt.scrollWidth <= W + 1) { best = mid; lo = mid } else hi = mid;
+    if (inner.offsetHeight <= H && txt.scrollWidth <= W + 1) { best = mid; lo = mid } else hi = mid;
   }
   txt.style.fontSize = best + 'vh';
   if (ref) ref.style.fontSize = (best * 0.75) + 'vh';
@@ -126,6 +131,7 @@ function render() {
   if (!S) return;
   var L = S.layout;
   $('clk').className = 'clk' + (L.showClock ? '' : ' hide');
+  tick();   // the timer box changes the top row's height: lay it out before fitting the text
   var on = S.onAir && !S.blank;
   $('st').className = 'st' + (on ? ' live' : '');
   $('st').textContent = !S.onAir ? 'STANDBY' : S.blank ? 'BLANK' : 'LIVE';
@@ -140,7 +146,7 @@ function render() {
 
   chip($('lvc'), S.live);
   $('lvt').textContent = S.liveItem || '';
-  var key = JSON.stringify([S.live, S.next, S.onAir, S.blank, L.fontScale, L.showNext, L.showItems, !!(m && m.text), window.innerWidth, window.innerHeight]);
+  var key = JSON.stringify([S.live, S.next, S.onAir, S.blank, !!(S.timer && L.showTimer), L.showClock, L.fontScale, L.showNext, L.showItems, !!(m && m.text), window.innerWidth, window.innerHeight]);
   var t1 = null;
   if (key !== lastFit) {
     t1 = fill($('lvb'), S.live, !S.onAir ? 'Belum ada yang Live' : S.blank ? '— Blank —' : '');

@@ -116,8 +116,8 @@ export default function OutputPage() {
           ) : null
         )}
 
-        {/* Props stay on the idle screen (not live yet); only the Blank button hides them */}
-        {state && !state.hardBlank && state.propsOn?.[`display${display}`] && (
+        {/* Props behave like the running text: Blank does not hide them (Clear → Props / Shift+L does) */}
+        {state && state.propsOn?.[`display${display}`] && (
           <PropsLayer props={state.props ?? []} width={boxW}
             bottomReserve={state.runningText && runningTextOn(state.runningText, display) ? tickerHeight(boxW) : 0} />
         )}

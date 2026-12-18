@@ -109,7 +109,7 @@ export function RightPanel(props: Props) {
         </div>
       </div>
 
-      {/* ── BOTTOM TABS: Format | Studio — remaining height ── */}
+      {/* ── BOTTOM TABS: Format | Run Text | Props | Stage — remaining height ── */}
       <div className="flex flex-col flex-1 overflow-hidden">
         <div
           className="flex items-center px-3 h-8 gap-1 flex-shrink-0"
@@ -126,7 +126,7 @@ export function RightPanel(props: Props) {
                 borderBottom: tab === t ? '2px solid #3b82f6' : '2px solid transparent',
               }}
             >
-              {t === 'format' ? 'Format' : t === 'studio' ? 'Studio' : t === 'props' ? 'Props' : 'Stage'}
+              {t === 'format' ? 'Format' : t === 'studio' ? 'Run Text' : t === 'props' ? 'Props' : 'Stage'}
               {t === 'props' && propsOnCount > 0 && (
                 <span className="ml-1 text-[9px] px-1 rounded-full font-bold" style={{ background: '#16a34a', color: '#fff' }}>{propsOnCount}</span>
               )}

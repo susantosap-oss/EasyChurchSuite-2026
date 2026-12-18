@@ -56,7 +56,7 @@ export function PropsPanel({ api, activeIds, onToggle, logoOn, hasLogo, onLogo, 
       {subtitleClash.length > 0 && (
         <div className="mx-3 mt-2 text-[10px] px-2 py-1.5 rounded" style={{ background: '#3b2f0b', color: '#fcd34d' }}>
           {subtitleClash.join(' & ')}: lirik model subtitle juga di bawah — props di bawah bisa menumpuk dengan lirik.
-          Pindahkan props ke atas, atau nyalakan Mode ATEM (Pengaturan ⚙ → Output).
+          Pindahkan props ke atas, atau matikan props di Display itu (Pengaturan ⚙ → Output → Props).
         </div>
       )}
       {(error || api.error) && <div className="mx-3 mt-2 text-[10px]" style={{ color: '#fca5a5' }}>{error || api.error}</div>}

@@ -7,7 +7,7 @@ import type { StageTimer } from '@/lib/stage'
 
 export const OUTPUT_CHANNEL = 'easychurch-output'
 
-/** Studio → Running Text: ticker strip shown over whatever is live */
+/** Run Text tab: ticker strip shown over whatever is live */
 export interface RunningText {
   text: string
   direction: 'ltr' | 'rtl'
@@ -53,11 +53,11 @@ export interface OutputState {
   lowSpec: boolean
   /** Props switched on (empty = none — the output looks exactly as without props) */
   props: PropDef[]
-  /** Which outputs show props (Settings → Output, Mode ATEM) */
+  /** Which outputs show props (Settings → Output → Props) */
   propsOn: { display1: boolean; display2: boolean }
   /** Clear Background: the background layer is off (black / the output's key colour), text stays */
   clearBg: boolean
-  /** The Blank button is on (`blank` is also true while nothing is live) — props hide only on this */
+  /** The Blank button is on (`blank` is also true while nothing is live) — hides the timer; props and running text stay */
   hardBlank: boolean
   /** Stage timer the operator also shows to the congregation (null = none — the default) */
   timer: StageTimer | null

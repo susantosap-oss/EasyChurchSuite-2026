@@ -98,8 +98,9 @@ export function OutputPanel({
                 <span className="text-[10px]" style={{ color: '#1f2937' }}>Belum ada output</span>
               </div>
             )}
-            {!isBlank && <PropsLayer props={previewProps} width={PREVIEW_W}
-              bottomReserve={runningText && runningTextOn(runningText, 1) ? tickerHeight(PREVIEW_W) : 0} />}
+            {/* Like the output: Blank does not hide props */}
+            <PropsLayer props={previewProps} width={PREVIEW_W}
+              bottomReserve={runningText && runningTextOn(runningText, 1) ? tickerHeight(PREVIEW_W) : 0} />
             {/* This preview is Display 1 — a Display-2-only ticker is just flagged */}
             {runningText && runningTextOn(runningText, 1) && <RunningTextOverlay runningText={runningText} width={PREVIEW_W} />}
             {runningText && !runningTextOn(runningText, 1) && (

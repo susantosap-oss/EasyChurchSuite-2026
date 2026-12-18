@@ -892,6 +892,8 @@ function PerformanceTab({ draft, setDraft, saved }: {
   const [gpu, setGpu] = useState<Record<string, string> | null>(null)
   const isElectron = typeof window !== 'undefined' && !!window.electronAPI
   useEffect(() => { window.electronAPI?.getGpuInfo?.().then(setGpu).catch(() => {}) }, [])
+  const [logInfo, setLogInfo] = useState<{ dir: string; file: string } | null>(null)
+  useEffect(() => { window.electronAPI?.logInfo?.().then(setLogInfo).catch(() => {}) }, [])
 
   const [ff, setFf] = useState<{ ffmpeg: { version: string } | null; encoder: string | null } | null>(null)
   useEffect(() => {
@@ -972,6 +974,20 @@ function PerformanceTab({ draft, setDraft, saved }: {
         <Seg value={p.maxMemoryMB}
           options={[{ id: 2048, label: '2 GB' }, { id: 4096, label: '4 GB' }, { id: 8192, label: '8 GB' }]}
           onChange={v => set({ maxMemoryMB: v })} />
+      </Section>
+
+      <Section title="Log Crash"
+        note="Mencatat crash, jendela yang macet, GPU, layar dicolok / dilepas (mis. videotron), sleep, dan sesi yang tidak ditutup normal. Kirim file crash.log saat melapor masalah.">
+        {logInfo ? (
+          <>
+            <p className="text-[10px] font-mono break-all" style={{ color: C.muted }}>{logInfo.file}</p>
+            <button onClick={() => { void window.electronAPI?.openLogs?.() }}
+              className="self-start px-3 py-1.5 rounded text-[11px] font-semibold"
+              style={{ background: '#1e2535', color: '#e2e8f0', border: '1px solid #2a3347' }}>📂 Buka folder log</button>
+          </>
+        ) : (
+          <p className="text-[10px]" style={{ color: C.dim }}>Log crash tersedia di aplikasi desktop.</p>
+        )}
       </Section>
 
       <p className="text-[11px] px-3 py-2 rounded-lg" style={{ background: '#0d1520', color: C.muted }}>

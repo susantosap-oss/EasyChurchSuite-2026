@@ -25,6 +25,10 @@ declare global {
     applyNativeSettings?: (s: NativeSettings) => Promise<void>
     /** GPU feature status from Chromium */
     getGpuInfo?: () => Promise<Record<string, string>>
+    /** Crash log location (userData/logs/crash.log) */
+    logInfo?: () => Promise<{ dir: string; file: string }>
+    /** Open the log folder in Explorer */
+    openLogs?: () => Promise<string>
     relaunch?: () => void
     /** COM ports with Device Manager names (HDMI matrix control) */
     matrixListPorts?: () => Promise<{ port: string; name: string }[]>

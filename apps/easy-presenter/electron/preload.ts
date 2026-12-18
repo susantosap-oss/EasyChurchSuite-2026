@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   applyNativeSettings: (s: unknown) => ipcRenderer.invoke('settings:apply-native', s),
   getGpuInfo: () => ipcRenderer.invoke('app:gpu-info'),
+  // Crash log (Settings → Performa)
+  logInfo: () => ipcRenderer.invoke('app:log-info'),
+  openLogs: () => ipcRenderer.invoke('app:open-logs'),
   relaunch: () => ipcRenderer.send('app:relaunch'),
   // HDMI matrix (Wall mode)
   matrixListPorts: () => ipcRenderer.invoke('matrix:list-ports'),

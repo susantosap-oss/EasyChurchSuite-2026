@@ -1,4 +1,4 @@
-import { app, BrowserWindow, screen, ipcMain, dialog, type Display } from 'electron'
+import { app, BrowserWindow, screen, ipcMain, dialog, shell, type Display, type WebContents } from 'electron'
 import { join, dirname } from 'path'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, createWriteStream, readdirSync } from 'fs'
 import { execFile, spawn, type ChildProcess } from 'child_process'
@@ -6,6 +6,7 @@ import http from 'http'
 import net from 'net'
 import { RemoteServer } from './remote'
 import { listSerialPorts, sendMatrix, type MatrixSendRequest } from './matrix'
+import { initCrashLog, logLine, crashLogDir, crashLogFile } from './crashLog'
 
 // One running instance only — a second copy would start a second server on the same data
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -73,6 +74,34 @@ const outputUrls = new Map<OutputN, string>()
 const isDev = !app.isPackaged
 const DEV_URL = 'http://localhost:3001'
 let baseUrl = DEV_URL   // installed app: the bundled server on 127.0.0.1:<free port>
+
+// ── Crash log (userData/logs/crash.log) ──
+
+function windowName(wc: WebContents): string {
+  if (operatorWindow && !operatorWindow.isDestroyed() && operatorWindow.webContents === wc) return 'Operator'
+  for (const [n, w] of outputWindows) if (!w.isDestroyed() && w.webContents === wc) return n === 3 ? 'Stage (Display 3)' : `Output ${n}`
+  return 'lain'
+}
+
+/** Page process of a window died: reload it so the screen does not stay black — at most 3× per 10 min */
+const recoveries = new Map<number, number[]>()
+let quitting = false
+app.on('before-quit', () => { quitting = true })
+function recoverWindow(wc: WebContents, reason: string) {
+  if (quitting) return
+  const now = Date.now()
+  const recent = (recoveries.get(wc.id) ?? []).filter(t => now - t < 10 * 60_000)
+  const name = windowName(wc)
+  if (recent.length >= 3) { logLine('RECOVER', `Jendela ${name}: sudah 3× crash dalam 10 menit — tidak di-reload otomatis lagi`); return }
+  recoveries.set(wc.id, [...recent, now])
+  setTimeout(() => {
+    if (wc.isDestroyed()) return
+    logLine('RECOVER', `Jendela ${name}: dimuat ulang otomatis`)
+    wc.reload()
+  }, 1500)
+}
+
+initCrashLog({ nameOf: windowName, onRendererGone: recoverWindow, settings: () => native })
 let serverProcess: ChildProcess | null = null
 
 // ── Bundled server (installed app) ──
@@ -340,6 +369,9 @@ ipcMain.handle('settings:apply-native', (_event, s: NativeSettings) => {
 
 ipcMain.handle('matrix:list-ports', () => listSerialPorts())
 ipcMain.handle('matrix:send', (_event, req: MatrixSendRequest) => sendMatrix(req))
+
+ipcMain.handle('app:log-info', () => ({ dir: crashLogDir(), file: crashLogFile() }))
+ipcMain.handle('app:open-logs', () => shell.openPath(crashLogDir()))
 
 ipcMain.handle('app:gpu-info', () => app.getGPUFeatureStatus() as unknown as Record<string, string>)
 

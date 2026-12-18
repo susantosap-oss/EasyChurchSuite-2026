@@ -1,6 +1,6 @@
 'use client'
 
-import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
 import type { ServiceItem } from '../types'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE } from '../types'
 import { SlideCanvas } from '../shared/SlideCanvas'
@@ -54,6 +54,30 @@ const LINES_OPTIONS: Array<{ value: number; label: string }> = [
 ]
 
 const QUICK_LABELS = ['Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Tag', 'Intro', 'Outro']
+
+/**
+ * One slide of the editor preview. Memoised: typing redraws only the slide whose text changed,
+ * not every thumbnail of the song (that made the preview lag behind on slower church PCs).
+ */
+const PreviewThumb = memo(function PreviewThumb({ n, label, text }: { n: number; label: string; text: string }) {
+  const color = groupColor(label)
+  return (
+    <div className="rounded-lg overflow-hidden" style={{ border: '1px solid #2a3347', background: '#161b27' }}>
+      <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%' }}>
+        <div className="absolute inset-0">
+          <SlideCanvas text={text} background={DEFAULT_SONG_BG}
+            textStyle={DEFAULT_TEXT_STYLE} containerWidth={170} thumbnail />
+        </div>
+        <div className="absolute bottom-1 left-1 text-[9px] font-mono px-1 rounded"
+          style={{ background: 'rgba(0,0,0,0.6)', color: '#cbd5e1', zIndex: 10 }}>{n}</div>
+      </div>
+      {/* Group color bar + label */}
+      <div className="px-2 py-1 text-[10px] font-semibold truncate" style={{ background: color, color: '#ffffff' }}>
+        {label}
+      </div>
+    </div>
+  )
+})
 
 export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
   const editing = !!song
@@ -356,28 +380,9 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
                 </div>
               ) : (
                 <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
-                  {previewSlides.map((s, i) => {
-                    const color = groupColor(s.label)
-                    return (
-                      // keyed by its text: an edited slide redraws fresh (text + auto-fit) right away
-                      <div key={`${i}|${s.lyrics}`} className="rounded-lg overflow-hidden"
-                        style={{ border: '1px solid #2a3347', background: '#161b27' }}>
-                        <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%' }}>
-                          <div className="absolute inset-0">
-                            <SlideCanvas text={s.lyrics} background={DEFAULT_SONG_BG}
-                              textStyle={DEFAULT_TEXT_STYLE} containerWidth={170} thumbnail />
-                          </div>
-                          <div className="absolute bottom-1 left-1 text-[9px] font-mono px-1 rounded"
-                            style={{ background: 'rgba(0,0,0,0.6)', color: '#cbd5e1', zIndex: 10 }}>{i + 1}</div>
-                        </div>
-                        {/* Group color bar + label */}
-                        <div className="px-2 py-1 text-[10px] font-semibold truncate"
-                          style={{ background: color, color: '#ffffff' }}>
-                          {s.label}
-                        </div>
-                      </div>
-                    )
-                  })}
+                  {previewSlides.map((s, i) => (
+                    <PreviewThumb key={i} n={i + 1} label={s.label} text={s.lyrics} />
+                  ))}
                 </div>
               )}
             </div>

@@ -5,6 +5,11 @@ export interface ParsedSlide { label: string; lyrics: string }
 // Section label: "[Anything]" or a bare keyword like "Verse 1", "Reff", "Chorus:"
 const LABEL_RE = /^\[(.+)\]$|^((?:verse|chorus|bridge|reff?|pre[-\s]?chorus|intro|outro|interlude|coda|stanza|bait|tag|ending|vamp|other)\s*\d*):?$/i
 
+/** True for a section label line ("[Chorus]", "Verse 1") — left alone by the case buttons */
+export function isLabelLine(line: string): boolean {
+  return LABEL_RE.test(line.trim())
+}
+
 /**
  * ProPresenter-style parsing:
  * - a label line starts a new group (Verse 1, Chorus, …)

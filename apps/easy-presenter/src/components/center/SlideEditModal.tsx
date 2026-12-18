@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { Slide, ServiceItem, SlideBackground, TextStyle, VerticalPosition, TextAlignMode } from '../types'
 import { DEFAULT_SCRIPTURE_BG, DEFAULT_TEXT_STYLE } from '../types'
+import { CaseButtons } from '../shared/CaseButtons'
 
 const FONTS = [
   { label: 'Tahoma', value: 'Tahoma, sans-serif' },
@@ -33,6 +34,7 @@ export function SlideEditModal({ slide, item, onSave, onClose }: Props) {
   const [label, setLabel]   = useState(slide.label)
   const [text, setText]     = useState(slide.text)
   const [note, setNote]     = useState(slide.note ?? '')
+  const textRef = useRef<HTMLTextAreaElement>(null)
 
   // Background override
   const [useBgOverride, setUseBgOverride] = useState(!!slide.backgroundOverride)
@@ -121,10 +123,13 @@ export function SlideEditModal({ slide, item, onSave, onClose }: Props) {
 
           {/* Text content */}
           <div>
-            <label className="block text-[10px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: '#475569' }}>
-              Teks Slide
-            </label>
-            <textarea value={text} onChange={e => setText(e.target.value)} rows={5}
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider" style={{ color: '#475569' }}>
+                Teks Slide
+              </label>
+              <CaseButtons target={textRef} setValue={setText} />
+            </div>
+            <textarea ref={textRef} value={text} onChange={e => setText(e.target.value)} rows={5}
               className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none resize-none"
               style={{ background: '#1e2535', border: '1px solid #2a3347', color: '#f1f5f9', lineHeight: 1.6 }} />
           </div>

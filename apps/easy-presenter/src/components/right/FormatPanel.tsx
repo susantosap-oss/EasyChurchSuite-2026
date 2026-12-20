@@ -6,7 +6,7 @@ import type {
   AnimatedBgType, VerticalPosition, TextAlignMode,
 } from '../types'
 import { FontPickerModal } from '../shared/FontPickerModal'
-import { BgThumb, type BgLibrary } from '../center/BackgroundPanels'
+import { BgThumb, useBgDeleteMenu, type BgLibrary } from '../center/BackgroundPanels'
 
 export const SOLID_PRESETS = [
   '#0a0f1a', '#000000', '#0f172a', '#1e0a3c', '#0a1a0a',
@@ -70,6 +70,7 @@ function LibraryPicker({ lib, kind, accept, label, isActive, onPick }: {
 }) {
   const [busy, setBusy] = useState(false)
   const items = lib.library.filter(e => fitsKind(e, kind))
+  const del = useBgDeleteMenu(lib)
   return (
     <div className="space-y-1.5">
       <label className="flex items-center justify-center gap-2 py-2 rounded-lg cursor-pointer"
@@ -90,7 +91,8 @@ function LibraryPicker({ lib, kind, accept, label, isActive, onPick }: {
       {items.length > 0 && (
         <div className="grid grid-cols-3 gap-1 max-h-32 overflow-y-auto pr-0.5">
           {items.map(e => (
-            <button key={e.id} onClick={() => onPick(e)} title={e.name}
+            <button key={e.id} onClick={() => onPick(e)} onContextMenu={ev => del.open(e, ev)}
+              title={`${e.name} — klik kanan = hapus`}
               className="rounded overflow-hidden"
               style={{ border: `2px solid ${isActive(e) ? '#3b82f6' : '#2a3347'}` }}>
               <BgThumb bg={e.background} />
@@ -98,6 +100,8 @@ function LibraryPicker({ lib, kind, accept, label, isActive, onPick }: {
           ))}
         </div>
       )}
+      {del.error && <div className="text-[9px]" style={{ color: '#fca5a5' }}>{del.error}</div>}
+      {del.element}
     </div>
   )
 }

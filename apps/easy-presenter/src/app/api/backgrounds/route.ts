@@ -114,3 +114,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 503 })
   }
 }
+
+/**
+ * Delete uploaded background files — body { files: string[] } (stored names from GET).
+ * Also drops the cached video thumbnail. Returns the names that were removed.
+ */
+export async function DELETE(req: NextRequest) {
+  try {
+    const body  = await req.json() as { files?: unknown }
+    const names = Array.isArray(body.files) ? body.files.filter((f): f is string => typeof f === 'string') : []
+    if (!names.length) return NextResponse.json({ error: 'files required' }, { status: 400 })
+
+    const dir = backgroundsDir()
+    const deleted: string[] = []
+    for (const raw of names) {
+      const name = basename(raw)   // never leave the backgrounds folder
+      if (!bgKind(name)) continue
+      const p = join(dir, name)
+      try {
+        if (existsSync(p)) unlinkSync(p)
+        deleted.push(name)
+      } catch { /* in use / locked — skip, the client keeps it listed */ }
+      const thumb = join(dir, '.thumbs', `${name}.jpg`)
+      try { if (existsSync(thumb)) unlinkSync(thumb) } catch { /* cache only */ }
+    }
+    return NextResponse.json({ deleted })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return NextResponse.json({ error: msg }, { status: 503 })
+  }
+}

@@ -1,8 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import { SOLID_PRESETS, GRADIENT_PRESETS, ANIMATED_PRESETS } from '../right/FormatPanel'
+import { ContextMenu, menuPosFrom, type MenuPos, type MenuItem } from '../shared/ContextMenu'
 import type { BgEntry, SlideBackground } from '../types'
 
 // Drag payload MIME types
@@ -108,7 +110,12 @@ export async function uploadBackgroundFile(original: File): Promise<{
 export interface BgLibrary {
   library: BgEntry[]   // uploads (persisted on server) + presets
   addUploads: (files: File[]) => Promise<BgEntry[]>
+  /** Delete uploaded backgrounds (by entry id) from disk and the list. Presets can't be deleted. */
+  removeUploads: (ids: string[]) => Promise<void>
 }
+
+/** Only uploaded files (on disk or session-only) can be deleted; built-in presets stay */
+export const isDeletableBg = (e: BgEntry) => e.group === 'media'
 
 export function useBgLibrary(): BgLibrary {
   const [uploads, setUploads] = useState<BgEntry[]>([])
@@ -136,7 +143,33 @@ export function useBgLibrary(): BgLibrary {
     return entries
   }, [])
 
-  return { library, addUploads }
+  const removeUploads = useCallback(async (ids: string[]) => {
+    const want = new Set(ids)
+    const PREFIX = 'upload_'
+    const files = ids.filter(id => id.startsWith(PREFIX)).map(id => id.slice(PREFIX.length))
+    let failed = new Set<string>()
+    if (files.length) {
+      try {
+        const res  = await fetch('/api/backgrounds/', {
+          method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ files }),
+        })
+        const data = await res.json() as { deleted?: string[] }
+        const ok = new Set(data.deleted ?? [])
+        failed = new Set(files.filter(f => !ok.has(f)).map(f => PREFIX + f))
+      } catch {
+        failed = new Set(files.map(f => PREFIX + f))
+      }
+    }
+    setUploads(prev => prev.filter(e => {
+      if (!want.has(e.id) || failed.has(e.id)) return true
+      const url = e.background.imageUrl ?? e.background.videoUrl
+      if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+      return false
+    }))
+    if (failed.size) throw new Error(`${failed.size} file gagal dihapus (sedang dipakai?)`)
+  }, [])
+
+  return { library, addUploads, removeUploads }
 }
 
 // ── Pure playlist helpers ──
@@ -400,6 +433,8 @@ export function BackgroundLibraryPanel({ lib, onAddToPlaylist }: LibraryProps) {
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const items = filter === 'all' ? lib.library : lib.library.filter(e => matchesFilter(e, filter))
+  const del = useBgDeleteMenu(lib)
+  const error = del.error
 
   return (
     <div className="flex flex-col min-h-0 overflow-hidden" style={{ flex: '15 1 0', minHeight: 110 }}>
@@ -415,7 +450,9 @@ export function BackgroundLibraryPanel({ lib, onAddToPlaylist }: LibraryProps) {
           ))}
         </div>
         <div className="flex-1" />
-        <span className="text-[9px]" style={{ color: '#94a3b8' }}>Drag ke playlist · 2× = tambah</span>
+        {error
+          ? <span className="text-[9px] truncate" style={{ color: '#fca5a5' }}>{error}</span>
+          : <span className="text-[9px] truncate" style={{ color: '#94a3b8' }}>Drag ke playlist · 2× = tambah · klik kanan = hapus</span>}
         <button
           onClick={() => fileRef.current?.click()}
           disabled={uploading}
@@ -447,6 +484,7 @@ export function BackgroundLibraryPanel({ lib, onAddToPlaylist }: LibraryProps) {
                 e.dataTransfer.effectAllowed = 'copy'
               }}
               onDoubleClick={() => onAddToPlaylist(entry)}
+              onContextMenu={e => del.open(entry, e)}
               title={`${entry.name} — drag ke playlist`}
               className="flex-shrink-0 h-full flex flex-col rounded-lg overflow-hidden cursor-grab"
               style={{ border: '1px solid #2a3347', background: '#161b27', aspectRatio: '16 / 11' }}
@@ -468,6 +506,168 @@ export function BackgroundLibraryPanel({ lib, onAddToPlaylist }: LibraryProps) {
           )}
         </div>
       </div>
+
+      {del.element}
     </div>
+  )
+}
+
+/**
+ * Right-click "Hapus | Pilih…" on a library background, shared by the Background Library and the
+ * Format panel pickers. Call `open` from onContextMenu, render `element`, show `error` somewhere.
+ */
+export function useBgDeleteMenu(lib: BgLibrary) {
+  const [menu, setMenu]     = useState<{ entry: BgEntry; pos: MenuPos } | null>(null)
+  const [picker, setPicker] = useState<string[] | null>(null)   // open = preselected ids
+  const [error, setError]   = useState<string | null>(null)
+
+  const remove = async (ids: string[]) => {
+    setError(null)
+    try { await lib.removeUploads(ids) } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal menghapus')
+      setTimeout(() => setError(null), 4000)
+    }
+  }
+
+  const menuItems: MenuItem[] = menu ? [
+    ...(isDeletableBg(menu.entry) ? [{ label: '🗑  Hapus', danger: true, onSelect: () => void remove([menu.entry.id]) }] : []),
+    { label: '☑  Pilih…', onSelect: () => setPicker(isDeletableBg(menu.entry) ? [menu.entry.id] : []) },
+  ] : []
+
+  const element = (
+    <>
+      {menu && (
+        <ContextMenu
+          pos={menu.pos}
+          title={isDeletableBg(menu.entry) ? menu.entry.name : `${menu.entry.name} (bawaan, tidak bisa dihapus)`}
+          items={menuItems}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {picker && (
+        <BgDeletePicker
+          entries={lib.library.filter(isDeletableBg)}
+          initial={picker}
+          onDelete={ids => remove(ids)}
+          onClose={() => setPicker(null)}
+        />
+      )}
+    </>
+  )
+
+  return {
+    open: (entry: BgEntry, e: React.MouseEvent<HTMLElement>) => setMenu({ entry, pos: menuPosFrom(e) }),
+    element,
+    error,
+  }
+}
+
+// ── "Pilih…" — pick several uploaded backgrounds and delete them together ──
+
+function BgDeletePicker({ entries, initial, onDelete, onClose }: {
+  entries: BgEntry[]
+  initial: string[]
+  onDelete: (ids: string[]) => Promise<void>
+  onClose: () => void
+}) {
+  const [sel, setSel]   = useState<Set<string>>(() => new Set(initial))
+  const [kind, setKind] = useState<'all' | 'image' | 'video'>('all')
+  const [busy, setBusy] = useState(false)
+  const shown = kind === 'all' ? entries : entries.filter(e => e.background.type === kind)
+  const allShownSelected = shown.length > 0 && shown.every(e => sel.has(e.id))
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const toggle = (id: string) => setSel(prev => {
+    const n = new Set(prev)
+    if (n.has(id)) n.delete(id); else n.add(id)
+    return n
+  })
+  const toggleAll = () => setSel(prev => {
+    const n = new Set(prev)
+    shown.forEach(e => (allShownSelected ? n.delete(e.id) : n.add(e.id)))
+    return n
+  })
+  const doDelete = async () => {
+    // only what still exists in the list
+    const ids = entries.filter(e => sel.has(e.id)).map(e => e.id)
+    if (!ids.length) return
+    setBusy(true)
+    await onDelete(ids)
+    setBusy(false)
+    onClose()
+  }
+  const count = entries.filter(e => sel.has(e.id)).length
+
+  // On <body>: the library sits in overflow-hidden panels
+  return createPortal(
+    <div className="fixed inset-0 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)', zIndex: 55 }}
+      onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose() }}>
+      <div className="flex flex-col rounded-xl overflow-hidden"
+        style={{ width: 'min(900px, 92vw)', height: 'min(620px, 85vh)', background: '#111827', border: '1px solid #2a3347' }}>
+        <div className="flex items-center gap-2 px-4 py-2.5" style={{ borderBottom: '1px solid #2a3347' }}>
+          <span className="text-sm font-semibold" style={{ color: '#e2e8f0' }}>Hapus Background dari Library</span>
+          <div className="flex gap-0.5 ml-2">
+            {(['all', 'image', 'video'] as const).map(k => (
+              <button key={k} onClick={() => setKind(k)} className="text-[10px] px-2 py-0.5 rounded"
+                style={{ background: kind === k ? '#1e3a5f' : 'transparent', color: '#fff' }}>
+                {k === 'all' ? 'Semua' : k === 'image' ? 'Image' : 'Video'}
+              </button>
+            ))}
+          </div>
+          <div className="flex-1" />
+          <button onClick={toggleAll} disabled={!shown.length} className="text-[10px] px-2 py-1 rounded"
+            style={{ background: '#1e2535', border: '1px solid #2a3347', color: '#e2e8f0' }}>
+            {allShownSelected ? 'Batal pilih semua' : 'Pilih semua'}
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 min-h-0">
+          {entries.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-xs" style={{ color: '#94a3b8' }}>
+              Belum ada background upload. Background bawaan (Animasi / Gradient / Solid) tidak bisa dihapus.
+            </div>
+          ) : (
+            <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' }}>
+              {shown.map(entry => {
+                const on = sel.has(entry.id)
+                return (
+                  <button key={entry.id} type="button" onClick={() => toggle(entry.id)} title={entry.name}
+                    className="relative text-left rounded-lg overflow-hidden"
+                    style={{ border: on ? '2px solid #dc2626' : '2px solid #2a3347', background: '#161b27' }}>
+                    <BgThumb bg={entry.background} />
+                    <span className="absolute top-1 left-1 z-10 w-4 h-4 flex items-center justify-center rounded text-[10px] font-bold"
+                      style={{ background: on ? '#dc2626' : 'rgba(0,0,0,0.7)', border: '1px solid #94a3b8', color: '#fff' }}>
+                      {on ? '✓' : ''}
+                    </span>
+                    <div className="px-1.5 py-0.5 text-[10px] truncate" style={{ color: on ? '#fecaca' : '#94a3b8', borderTop: '1px solid #2a3347' }}>
+                      {entry.background.type === 'video' ? '🎬 ' : ''}{entry.name}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 px-4 py-2.5" style={{ borderTop: '1px solid #2a3347' }}>
+          <span className="text-[10px]" style={{ color: '#94a3b8' }}>
+            File dihapus permanen dari PC. Slide / playlist yang masih memakainya backgroundnya jadi kosong.
+          </span>
+          <div className="flex-1" />
+          <button onClick={onClose} disabled={busy} className="text-xs px-3 py-1.5 rounded"
+            style={{ background: '#1e2535', border: '1px solid #2a3347', color: '#e2e8f0' }}>Batal</button>
+          <button onClick={doDelete} disabled={!count || busy} className="text-xs px-3 py-1.5 rounded font-semibold"
+            style={{ background: count ? '#b91c1c' : '#3f1d1d', color: count ? '#fff' : '#94a3b8' }}>
+            {busy ? 'Menghapus…' : `🗑 Hapus terpilih (${count})`}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }

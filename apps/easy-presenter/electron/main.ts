@@ -1,9 +1,10 @@
-import { app, BrowserWindow, screen, ipcMain, dialog, shell, type Display, type WebContents } from 'electron'
+import { app, BrowserWindow, screen, ipcMain, dialog, shell, globalShortcut, type Display, type WebContents } from 'electron'
 import { join, dirname } from 'path'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, createWriteStream, readdirSync } from 'fs'
 import { execFile, spawn, type ChildProcess } from 'child_process'
 import http from 'http'
 import net from 'net'
+import os from 'os'
 import { RemoteServer } from './remote'
 import { listSerialPorts, sendMatrix, type MatrixSendRequest } from './matrix'
 import { initCrashLog, logLine, crashLogDir, crashLogFile } from './crashLog'
@@ -232,6 +233,9 @@ function createOperatorWindow() {
   })
 
   operatorWindow.once('ready-to-show', () => operatorWindow!.maximize())
+  // Pointer Windows-wide only while ECS itself is not focused (focused: the page handles the keys)
+  operatorWindow.on('focus', syncPointerKeys)
+  operatorWindow.on('blur', syncPointerKeys)
   operatorWindow.loadURL(isDev ? DEV_URL : splashUrl())
 
   operatorWindow.on('closed', () => {
@@ -374,6 +378,56 @@ ipcMain.handle('matrix:send', (_event, req: MatrixSendRequest) => sendMatrix(req
 ipcMain.handle('app:log-info', () => ({ dir: crashLogDir(), file: crashLogFile() }))
 ipcMain.handle('app:open-logs', () => shell.openPath(crashLogDir()))
 
+// ── Presentation pointer while another program has the focus ──
+// The page asks for it only while a PPT / PDF is on air (or Slide Show PowerPoint runs), with keys nobody
+// types with (Page Up / Down, media, F keys). Registered only while the operator window is NOT focused,
+// so other programs keep their keys the rest of the time.
+
+type PointerAction = 'next' | 'prev' | 'blank'
+let pointerKeys: Record<PointerAction, string[]> | null = null
+const pointerRegistered: string[] = []
+const pointerLastHit = new Map<string, number>()
+
+const ACCEL: Record<string, string> = {
+  PageDown: 'PageDown', PageUp: 'PageUp',
+  MediaTrackNext: 'MediaNextTrack', MediaTrackPrevious: 'MediaPreviousTrack', MediaPlayPause: 'MediaPlayPause',
+  AudioVolumeUp: 'VolumeUp', AudioVolumeDown: 'VolumeDown', AudioVolumeMute: 'VolumeMute',
+}
+/** Page token (e.key, "Shift+F5") → Electron accelerator; null = never taken Windows-wide */
+function toAccelerator(token: string): string | null {
+  const shift = token.startsWith('Shift+')
+  const k = shift ? token.slice(6) : token
+  const a = ACCEL[k] ?? (/^F\d{1,2}$/.test(k) ? k : null)
+  return a ? (shift ? `Shift+${a}` : a) : null
+}
+
+function syncPointerKeys() {
+  for (const a of pointerRegistered.splice(0)) globalShortcut.unregister(a)
+  const win = operatorWindow
+  if (!pointerKeys || !win || win.isDestroyed() || win.isFocused()) return
+  for (const action of ['next', 'prev', 'blank'] as const) {
+    for (const token of pointerKeys[action]) {
+      const accel = toAccelerator(token)
+      if (!accel || pointerRegistered.includes(accel)) continue
+      try {
+        const ok = globalShortcut.register(accel, () => {
+          // Key auto-repeat (button held down) must not race through the deck
+          const now = Date.now()
+          if (now - (pointerLastHit.get(accel) ?? 0) < 300) return
+          pointerLastHit.set(accel, now)
+          operatorWindow?.webContents.send('pointer:action', action)
+        })
+        if (ok) pointerRegistered.push(accel)
+      } catch { /* taken by another program */ }
+    }
+  }
+}
+
+ipcMain.on('pointer:global', (_event, keys: Record<PointerAction, string[]> | null) => {
+  pointerKeys = keys && Array.isArray(keys.next) ? keys : null
+  syncPointerKeys()
+})
+
 // ── Slide Show PowerPoint (speaker's presentation with its animations, on Display 1) ──
 
 const slideShow = new SlideShowRunner()
@@ -465,6 +519,20 @@ ipcMain.handle('slideshow:start', (_event, req: { path: string; replace?: { from
 ipcMain.on('slideshow:cmd', (_event, cmd: string) => {
   if (cmd === 'stop') slideShow.stop()
   else slideShow.send(String(cmd))
+})
+
+/** Settings → Spesifikasi PC: this PC next to the minimum */
+ipcMain.handle('app:system-info', () => {
+  const cpus = os.cpus()
+  return {
+    cpu: (cpus[0]?.model ?? '').replace(/\s+/g, ' ').trim(),
+    threads: cpus.length,
+    ramGB: Math.round(os.totalmem() / 1024 ** 3 * 10) / 10,
+    os: typeof os.version === 'function' ? os.version() : os.type(),
+    build: os.release(),
+    arch: os.arch(),
+    displays: screen.getAllDisplays().length,
+  }
 })
 
 ipcMain.handle('app:gpu-info', () => app.getGPUFeatureStatus() as unknown as Record<string, string>)
@@ -567,7 +635,7 @@ Log: ${join(app.getPath('userData'), 'server.log')}`)
   })
 })
 
-app.on('will-quit', () => { slideShow.stop(); serverProcess?.kill(); remote?.stop() })
+app.on('will-quit', () => { globalShortcut.unregisterAll(); slideShow.stop(); serverProcess?.kill(); remote?.stop() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

@@ -9,6 +9,11 @@ export type PointerAction = 'next' | 'prev' | 'blank'
 
 export interface PointerSettings {
   enabled: boolean
+  /**
+   * Also while another program has the focus (Windows-wide), but only while a PPT / PDF is on air or Slide
+   * Show PowerPoint runs, and only for keys nobody types with (Page Up / Down, media, F keys)
+   */
+  global: boolean
   /** Tokens from pointerToken() / mouseToken() per action */
   next: string[]
   prev: string[]
@@ -17,6 +22,7 @@ export interface PointerSettings {
 
 export const DEFAULT_POINTER: PointerSettings = {
   enabled: true,
+  global: true,
   next:  ['PageDown', 'ArrowDown', 'MediaTrackNext', 'Mouse5'],
   prev:  ['PageUp', 'ArrowUp', 'MediaTrackPrevious', 'Mouse4'],
   blank: ['.'],
@@ -46,6 +52,12 @@ export function mouseToken(e: MouseEvent): string | null {
 export function worksInInput(token: string): boolean {
   const k = token.startsWith('Shift+') ? token.slice(6) : token
   return k === 'PageUp' || k === 'PageDown' || /^F\d{1,2}$/.test(k) || k.startsWith('Media') || k.startsWith('Audio')
+}
+
+/** Buttons that may be taken Windows-wide (worksInInput keys) per action — for the Electron global shortcuts */
+export function globalPointerKeys(s: PointerSettings): Record<PointerAction, string[]> {
+  const pick = (a: string[]) => a.filter(worksInInput)
+  return { next: pick(s.next), prev: pick(s.prev), blank: pick(s.blank) }
 }
 
 export function pointerActionFor(token: string | null, s: PointerSettings | undefined): PointerAction | null {

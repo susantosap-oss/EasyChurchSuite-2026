@@ -25,6 +25,8 @@ declare global {
     applyNativeSettings?: (s: NativeSettings) => Promise<void>
     /** GPU feature status from Chromium */
     getGpuInfo?: () => Promise<Record<string, string>>
+    /** CPU / RAM / Windows of this PC (Settings → Spesifikasi PC) */
+    systemInfo?: () => Promise<{ cpu: string; threads: number; ramGB: number; os: string; build: string; arch: string; displays: number }>
     /** Crash log location (userData/logs/crash.log) */
     logInfo?: () => Promise<{ dir: string; file: string }>
     /** Open the log folder in Explorer */
@@ -45,6 +47,9 @@ declare global {
     remoteRegenerate?: () => Promise<RemoteInfo | null>
     onRemoteCommand?: (cb: (cmd: unknown) => void) => () => void
     onRemoteClients?: (cb: (clients: RemoteInfo['clients']) => void) => () => void
+    /** Pointer keys to take Windows-wide while ECS is not focused (null = none) */
+    pointerGlobal?: (keys: Record<'next' | 'prev' | 'blank', string[]> | null) => void
+    onPointerAction?: (cb: (action: 'next' | 'prev' | 'blank') => void) => () => void
     /** Slide Show PowerPoint: play the kept presentation full screen on Display 1 */
     slideshowStart?: (req: { path: string; replace?: { from: string; to: string }[] }) =>
       Promise<{ ok: true; total: number; visible: number[] } | { error: string }>

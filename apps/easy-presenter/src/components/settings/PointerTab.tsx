@@ -87,7 +87,7 @@ export function PointerTab({ value, onChange }: { value: PointerSettings; onChan
           sedang membuka lagu / item lain. Bila belum ada yang Live, pointer menggerakkan preview PPT / PDF yang sedang dibuka.
           Lagu & Alkitab tidak ikut tergerak. Pointer terbaca sebagai keyboard / mouse. Tombol standar (Page Up / Page Down, panah ↑ ↓, tombol media,
           mouse Back / Forward) sudah dikenali. Pointer lain: klik <b>Rekam</b> lalu tekan tombolnya di pointer.
-          Jendela EasyChurch Suite harus aktif (diklik sekali) supaya pointer terbaca.
+          Tombol panah / huruf hanya terbaca saat jendela EasyChurch Suite aktif.
         </p>
       </div>
 
@@ -97,6 +97,21 @@ export function PointerTab({ value, onChange }: { value: PointerSettings; onChan
           <span className="absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all" style={{ left: value.enabled ? 18 : 2 }} />
         </span>
         Aktifkan pointer
+      </button>
+
+      <button onClick={() => onChange({ ...value, global: !value.global })} disabled={!value.enabled}
+        className="flex items-start gap-2 text-[12px] text-left" style={{ color: value.enabled ? '#e2e8f0' : C.dim }}>
+        <span className="w-8 h-4 rounded-full relative flex-shrink-0 mt-0.5"
+          style={{ background: value.global && value.enabled ? '#2563eb' : '#334155' }}>
+          <span className="absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all" style={{ left: value.global ? 18 : 2 }} />
+        </span>
+        <span>
+          Tetap jalan walau jendela ECS tidak aktif
+          <span className="block text-[10px]" style={{ color: C.dim }}>
+            Hanya selama PPT / PDF sedang Live (atau Slide Show PowerPoint berjalan), dan hanya tombol Page Up / Page Down,
+            tombol media dan F1–F12 — panah, titik dan huruf tidak pernah diambil dari program lain.
+          </span>
+        </span>
       </button>
 
       {ACTIONS.map(a => (

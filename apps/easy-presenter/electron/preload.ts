@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   applyNativeSettings: (s: unknown) => ipcRenderer.invoke('settings:apply-native', s),
   getGpuInfo: () => ipcRenderer.invoke('app:gpu-info'),
+  systemInfo: () => ipcRenderer.invoke('app:system-info'),
   // Crash log (Settings → Performa)
   logInfo: () => ipcRenderer.invoke('app:log-info'),
   openLogs: () => ipcRenderer.invoke('app:open-logs'),
@@ -26,6 +27,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const listener = (_e: unknown, cmd: unknown) => cb(cmd)
     ipcRenderer.on('remote:command', listener)
     return () => { ipcRenderer.removeListener('remote:command', listener) }
+  },
+  // Presentation pointer while ECS is not the focused program
+  pointerGlobal: (keys: unknown) => ipcRenderer.send('pointer:global', keys),
+  onPointerAction: (cb: (action: unknown) => void) => {
+    const listener = (_e: unknown, a: unknown) => cb(a)
+    ipcRenderer.on('pointer:action', listener)
+    return () => { ipcRenderer.removeListener('pointer:action', listener) }
   },
   // Slide Show PowerPoint
   slideshowStart: (req: unknown) => ipcRenderer.invoke('slideshow:start', req),

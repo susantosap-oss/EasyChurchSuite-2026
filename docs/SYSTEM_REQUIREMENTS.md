@@ -2,19 +2,24 @@
 
 Spesifikasi PC untuk **menjalankan** EasyChurch Suite saat ibadah (bukan untuk development).
 Aplikasi berbasis Electron 33 (Chromium 130) + server lokal Next.js + SQLite.
+Ringkasan yang sama tampil di aplikasi: **Settings ⚙ → 💻 Spesifikasi PC** (src/lib/systemRequirements.ts —
+ubah angka di kedua tempat). Diperbarui 2026-12-20: Stage / Display 3, Props, musik latar, remote HP,
+Slide Show PowerPoint.
 
 ## Ringkasan
 
 | | **Minimum** | **Disarankan** | **Pro / 4K** |
 |---|---|---|---|
-| Pemakaian | 1 output (proyektor), lirik & Alkitab, video ≤ 1080p | 2 output bersamaan, video 1080p, animasi teks & background | 2 output 1080p–4K, banyak video, (nanti) NDI / streaming |
+| Pemakaian | 1 output (proyektor), lirik, Alkitab, PDF, video ≤ 1080p | 2–3 output (proyektor + livestream/ATEM + Stage), Slide Show PowerPoint, video & background bergerak, remote HP | 2–3 output 1080p–4K, banyak video, (nanti) NDI / streaming |
 | OS | Windows 10 64-bit 22H2 | Windows 11 64-bit | Windows 11 64-bit |
 | CPU | Intel Core i3 gen 7 (mis. i3-7100U) / AMD Ryzen 3 2200U — 2 core / 4 thread | Intel Core i5 gen 10+ / AMD Ryzen 5 4500U+ — 4 core / 8 thread | Intel Core i7 gen 11+ / AMD Ryzen 7 5000+ |
 | GPU | Integrated Intel HD/UHD 620 / AMD Vega 3 — DirectX 12, decode H.264 hardware | Intel Iris Xe / UHD 730 / AMD Radeon Vega 7+ | NVIDIA GTX 1650 / RTX 3050 ke atas (NVENC) |
 | RAM | **8 GB** | **16 GB** | 16–32 GB |
 | Penyimpanan | SSD, 10 GB kosong | SSD 256 GB+, 30 GB kosong | NVMe SSD 512 GB+ |
 | Layar operator | 1366×768 | 1920×1080 | 1920×1080 atau lebih |
-| Output | 1× HDMI / DisplayPort / VGA (1080p) | 2× output (HDMI + HDMI/DP) | 2× output, kartu SDI (Blackmagic) bila perlu |
+| Output | 1× HDMI / DisplayPort / VGA (1080p) | 2–3× output (HDMI + HDMI/DP; cek GPU mendukung 3 layar untuk Stage) | 3× output, kartu SDI (Blackmagic) bila perlu |
+| Office | — (PDF saja) | Microsoft PowerPoint 2016 / 2019 / 2021 / 365 — PPTX → PDF + Slide Show PowerPoint | Microsoft PowerPoint 365 |
+| Jaringan | — | Wi-Fi / LAN yang sama untuk remote HP & Stage di browser | Router khusus multimedia |
 | Setting yang dianjurkan | **Mode Spek Rendah ON**, video maks 720p–1080p / 6 Mbps / 30 fps | Default (1080p / 12 Mbps / 30 fps) | 4K / 25 Mbps / 60 fps bila semua layar 4K |
 
 > RAM 4 GB **tidak didukung**: Windows sendiri ±2,5 GB, sisa tidak cukup untuk jendela operator + output + server lokal.
@@ -30,10 +35,22 @@ Perkiraan pemakaian saat ibadah (1080p):
 | Tiap jendela output (Display 1 / 2) | 200 – 350 MB |
 | Server lokal (Next.js + SQLite) | 250 – 400 MB |
 | Decode video 1080p H.264 (per layar yang memutar) | 100 – 300 MB |
+| Stage (Display 3) | 200 – 350 MB |
+| Slide Show PowerPoint (PowerPoint berjalan) | 300 – 700 MB |
 | **Total 1 output** | **±4 – 5 GB** |
 | **Total 2 output + video** | **±5 – 6 GB** |
+| **Total 3 output + video + Slide Show PowerPoint** | **±6,5 – 8 GB** |
 
-Karena itu minimum 8 GB, disarankan 16 GB (GPU terintegrasi juga memakai RAM sistem sebagai VRAM).
+Karena itu minimum 8 GB (1 output), disarankan 16 GB bila semua fitur berjalan bersamaan
+(GPU terintegrasi juga memakai RAM sistem sebagai VRAM).
+
+## Software pendukung
+
+- **PPTX → PDF:** Microsoft PowerPoint (paling akurat), atau WPS Office / LibreOffice. Tanpa salah satunya,
+  upload presentasi sebagai PDF.
+- **Slide Show PowerPoint** (animasi per klik): butuh Microsoft PowerPoint berlisensi di PC operator.
+- **Font:** Aptos (font Office baru) ikut terpasang dengan Microsoft 365. Font gratis yang sering dipakai
+  (Montserrat, Poppins, Inter, Tenor Sans, …) sudah dibawa EasyChurch Suite.
 
 ## Video: format & konversi otomatis
 

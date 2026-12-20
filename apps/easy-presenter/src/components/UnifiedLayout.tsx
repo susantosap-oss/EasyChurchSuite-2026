@@ -36,7 +36,7 @@ import { StagePanel } from './right/StagePanel'
 import { applyTimerAction, DEFAULT_STAGE_LAYOUT, type StageMessage, type StageSnapshot, type StageTimer, type TimerAction } from '@/lib/stage'
 import { stageQuickSlide, stageSlide } from '@/lib/stageSnapshot'
 import { playSlides, findPlayedSlide, sourceSlideId, remapSlideId } from '@/lib/arrangement'
-import { pointerToken, mouseToken, pointerActionFor, worksInInput, type PointerAction } from '@/lib/pointer'
+import { pointerToken, mouseToken, pointerActionFor, worksInInput, globalPointerKeys, type PointerAction } from '@/lib/pointer'
 import { pageForSlide, slideForPage, type ShowState } from '@/lib/slideshow'
 import { SlideShowBar } from './center/SlideShowBar'
 
@@ -486,6 +486,16 @@ ${name}` }],
       document.removeEventListener('auxclick', onMouse, true)
     }
   }, [pointerCfg])
+
+  // Pointer while another program has the focus (Settings → Pointer): only while a PPT / PDF is on air
+  // or Slide Show PowerPoint runs — Electron takes those keys Windows-wide only while ECS is not focused
+  const deckOnAir = !!show || (isLive && !quickSlide && isDeckItem(liveItem))
+  const globalKeys = pointerCfg?.enabled && pointerCfg.global && deckOnAir ? globalPointerKeys(pointerCfg) : null
+  const globalKeysJson = JSON.stringify(globalKeys)
+  useEffect(() => {
+    window.electronAPI?.pointerGlobal?.(JSON.parse(globalKeysJson))
+  }, [globalKeysJson])
+  useEffect(() => window.electronAPI?.onPointerAction?.(a => { pointerDoRef.current(a) }), [])
 
   // ── Slide Show PowerPoint ──
   const showCmd = (cmd: string) => window.electronAPI?.slideshowCmd?.(cmd)

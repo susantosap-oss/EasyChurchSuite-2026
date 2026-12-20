@@ -135,6 +135,10 @@ function fontAction(action: 'add' | 'remove', files: string[]): Promise<number> 
   })
 }
 
+/** Lend fonts to every program until unlendFonts (Slide Show PowerPoint keeps them for the whole show) */
+export const lendFonts   = (files: string[]) => fontAction('add', files)
+export const unlendFonts = (files: string[]) => fontAction('remove', files)
+
 /** Register the files, run `task`, always unregister afterwards */
 export async function withTemporaryFonts<T>(files: string[], task: () => Promise<T>): Promise<T> {
   await fontAction('add', files)

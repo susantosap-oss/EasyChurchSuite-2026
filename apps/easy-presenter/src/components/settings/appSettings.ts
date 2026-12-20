@@ -2,6 +2,7 @@
 import type { SlideBackground, TextAnimation, TextStyle, ServiceItem, VerticalPosition, ItemType, ImageFill } from '../types'
 import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, DEFAULT_TEXT_ANIMATION } from '../types'
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@/lib/stage'
+import { DEFAULT_POINTER, type PointerSettings } from '@/lib/pointer'
 
 export type TextPosition = 'top' | 'center' | 'bottom'
 
@@ -207,6 +208,8 @@ export interface AppSettings {
   wall: { matrix: MatrixSettings }
   /** Props (logo / text / lower third over the slide): where they show */
   props: PropsSettings
+  /** Presentation pointer / clicker buttons → next / prev / blank */
+  pointer: PointerSettings
 }
 
 export type PropsOutput = 'display1' | 'display2' | 'stage' | 'browser'
@@ -274,6 +277,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     },
   },
   props: { on: { display1: true, display2: true, stage: false, browser: false } },
+  pointer: { ...DEFAULT_POINTER },
 }
 
 const OLD_DEFAULT_FONT = 'Inter, sans-serif'
@@ -308,6 +312,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     ndi: { ...d.ndi, ...r.ndi },
     wall: { ...d.wall, ...r.wall, matrix: { ...d.wall.matrix, ...r.wall?.matrix } },
     props: { ...d.props, ...r.props, on: { ...d.props.on, ...r.props?.on } },
+    pointer: { ...d.pointer, ...r.pointer },
   }
 }
 

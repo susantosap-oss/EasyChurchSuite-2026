@@ -170,7 +170,8 @@ const SIMILAR: [RegExp, string][] = [
   [/^(avenir|nunito|museo sans|quicksand|varela)/, 'Nunito'],
   [/^(canva sans|open sans|source sans|noto sans|pt sans|work sans|mulish|rubik|manrope|dm sans|outfit|urbanist|figtree|be vietnam|lexend|hind)/, 'Open Sans'],
   [/^(helvetica|neue haas|nimbus sans|arimo|liberation sans|swiss)/, 'Arial'],
-  [/^(sf pro|san francisco|segoe ui variable|myriad|frutiger|calibri)/, 'Segoe UI'],
+  // Aptos = Office's default font since 2024 (Microsoft's, may not be shipped) — on PCs whose Office lacks it
+  [/^(sf pro|san francisco|segoe ui variable|myriad|frutiger|calibri|aptos)/, 'Segoe UI'],
   [/^(futura|century gothic|avant garde|league spartan|spartan)/, 'League Spartan'],
   [/^(gill sans|lato|fira sans|ubuntu)/, 'Lato'],
   [/^(roboto|sf ui|inter|aileron)/, 'Roboto'],

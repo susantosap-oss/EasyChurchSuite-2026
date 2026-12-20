@@ -27,6 +27,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('remote:command', listener)
     return () => { ipcRenderer.removeListener('remote:command', listener) }
   },
+  // Slide Show PowerPoint
+  slideshowStart: (req: unknown) => ipcRenderer.invoke('slideshow:start', req),
+  slideshowCmd: (cmd: string) => ipcRenderer.send('slideshow:cmd', cmd),
+  onSlideshowEvent: (cb: (e: unknown) => void) => {
+    const listener = (_e: unknown, ev: unknown) => cb(ev)
+    ipcRenderer.on('slideshow:event', listener)
+    return () => { ipcRenderer.removeListener('slideshow:event', listener) }
+  },
   onRemoteClients: (cb: (clients: unknown) => void) => {
     const listener = (_e: unknown, clients: unknown) => cb(clients)
     ipcRenderer.on('remote:clients', listener)

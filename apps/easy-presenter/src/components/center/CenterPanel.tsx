@@ -152,13 +152,66 @@ export function CenterPanel({
     if (numpadTimerRef.current) clearTimeout(numpadTimerRef.current)
   }, [item.id])
 
+  // Slide number: type the digits (Numpad or the number row), then Enter → that slide LIVE at once (the
+  // number on the slide thumbnails, in played order). Backspace edits, Esc cancels; digits without Enter
+  // are dropped after 4 s. Capture phase + stop on Enter: it runs before the other Enter shortcuts
+  // (e.g. the verse list in Alkitab), so "10 Enter" never also puts a verse on air.
+  useEffect(() => {
+    if (isMedia) return
+    const slides = playOrder(item).slides
+    const setBuffer = (v: string) => {
+      numpadBufferRef.current = v
+      setNumpadDisplay(v)
+      if (numpadTimerRef.current) clearTimeout(numpadTimerRef.current)
+      if (v) numpadTimerRef.current = setTimeout(() => setBuffer(''), 4000)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return
+      if (e.ctrlKey || e.altKey || e.metaKey) return
+      const typing = numpadBufferRef.current !== ''
+      if (/^\d$/.test(e.key) && !e.shiftKey && (e.code.startsWith('Numpad') || e.code.startsWith('Digit'))) {
+        e.preventDefault()
+        if (numpadBufferRef.current.length < 3) setBuffer(numpadBufferRef.current + e.key)
+        return
+      }
+      if (!typing) return
+      if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+        e.preventDefault(); e.stopImmediatePropagation()
+        const n = parseInt(numpadBufferRef.current, 10) - 1
+        setBuffer('')
+        if (n >= 0 && n < slides.length) onGoLiveSlide(slides[n]!.id)
+      } else if (e.key === 'Backspace') {
+        e.preventDefault(); e.stopImmediatePropagation()
+        setBuffer(numpadBufferRef.current.slice(0, -1))
+      } else if (e.key === 'Escape') {
+        e.preventDefault(); e.stopImmediatePropagation()
+        setBuffer('')
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [isMedia, item, onGoLiveSlide])
+
   // Keyboard shortcuts — all non-media items
   useEffect(() => {
     if (isMedia) return
     const slides  = playOrder(item).slides
+    // prev / next slide in play order (live song follows live)
+    const step = (dir: -1 | 1) => {
+      const curIdx = slides.findIndex(s => s.id === activeSlideId)
+      const nextIdx = curIdx + dir
+      if (nextIdx < 0 || nextIdx >= slides.length) return
+      const nextId = slides[nextIdx]!.id
+      if (isSongLive) onGoLiveSlide(nextId)
+      else            onSelectSlide(nextId)
+    }
     const handler = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName ?? ''
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName ?? ''
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return
+      // (Presentation pointer buttons are handled in UnifiedLayout — they drive the deck on air)
+      if (e.defaultPrevented) return
 
       // Song-only shortcuts
       if (isSong && e.ctrlKey && e.code === 'KeyZ' && !e.shiftKey) { e.preventDefault(); onGoLiveSlide(activeSlideId); return }
@@ -195,32 +248,10 @@ export function CenterPanel({
       // ←/→ or A/D — prev / next slide
       if (dir) {
         e.preventDefault()
-        const curIdx = slides.findIndex(s => s.id === activeSlideId)
-        const nextIdx = curIdx + dir
-        if (nextIdx < 0 || nextIdx >= slides.length) return
-        const nextId = slides[nextIdx]!.id
-        if (isSongLive) onGoLiveSlide(nextId)
-        else            onSelectSlide(nextId)
+        step(dir)
         return
       }
 
-      // Numpad digits — jump to slide N (600ms type-ahead buffer)
-      if (e.code.startsWith('Numpad') && /^\d$/.test(e.key)) {
-        e.preventDefault()
-        numpadBufferRef.current += e.key
-        setNumpadDisplay(numpadBufferRef.current)
-        if (numpadTimerRef.current) clearTimeout(numpadTimerRef.current)
-        numpadTimerRef.current = setTimeout(() => {
-          const n = parseInt(numpadBufferRef.current, 10) - 1
-          numpadBufferRef.current = ''
-          setNumpadDisplay('')
-          if (n >= 0 && n < slides.length) {
-            const targetId = slides[n]!.id
-            if (isSongLive) onGoLiveSlide(targetId)
-            else            onSelectSlide(targetId)
-          }
-        }, 600)
-      }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
@@ -281,7 +312,7 @@ export function CenterPanel({
         {numpadDisplay && (
           <span className="text-xs font-mono px-2 py-0.5 rounded flex-shrink-0"
             style={{ background: '#1e3a5f', color: '#60a5fa', border: '1px solid #2563eb' }}>
-            → {numpadDisplay}
+            → slide {numpadDisplay} <span style={{ color: '#94a3b8' }}>· Enter = LIVE</span>
           </span>
         )}
         {!isMedia && (
@@ -547,7 +578,6 @@ export function CenterPanel({
             <SlideGrid
               slides={play.slides}
               playMeta={play.meta}
-              groupStarts={isSong ? play.starts : undefined}
               activeSlideId={activeSlideId}
               liveSlideId={liveSlideId}
               background={deckGridBg}

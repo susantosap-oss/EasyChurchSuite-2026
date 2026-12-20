@@ -3,6 +3,7 @@ import { existsSync, unlinkSync } from 'fs'
 import { join, basename } from 'path'
 import { mediaDir, mediaKind } from '../shared'
 import { dropFontReport } from '@/lib/pptFonts.server'
+import { dropShowFile } from '@/lib/office.server'
 
 /** Permanently delete one media library file */
 export async function DELETE(_req: NextRequest, { params }: { params: { name: string } }) {
@@ -11,5 +12,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { name: st
   if (!mediaKind(file) || !existsSync(path)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   unlinkSync(path)
   try { dropFontReport(file) } catch { /* no notes */ }
+  // A PDF made from a PPTX: the presentation kept for Slide Show PowerPoint
+  if (mediaKind(file) === 'pdf') dropShowFile(mediaDir(), file)
   return NextResponse.json({ success: true })
 }

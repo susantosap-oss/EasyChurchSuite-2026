@@ -6,7 +6,7 @@ import { SlideCanvas } from '../shared/SlideCanvas'
 import type { Slide, SlideBackground, TextStyle, TextAnimation, ImageFill } from '../types'
 import { animGroupKey } from '../types'
 import { ContextMenu, menuPosFrom, type MenuPos, type MenuItem } from '../shared/ContextMenu'
-import { groupKind, KIND_KEY, type PlayMeta } from '@/lib/arrangement'
+import type { PlayMeta } from '@/lib/arrangement'
 
 // Pause length in bars (1 bar = the beat/slide setting); half bars for songs that breathe between lines
 const JEDA_OPTIONS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5]
@@ -57,28 +57,13 @@ interface Props {
   imageFill?: ImageFill
   /** Song arrangement: where each played slide comes from (null / undefined = Default order) */
   playMeta?: Map<string, PlayMeta> | null
-  /** Songs: indexes where a group starts — shows the group jump chips above the grid */
-  groupStarts?: number[]
 }
 
 export function SlideGrid({
   slides, activeSlideId, liveSlideId, background, textStyle,
   onSelect, onGoLive, onUpdateSlide, isItemLive = false, groupAnimations, onEditSlide, onEditAll, imageFill,
-  playMeta, groupStarts,
+  playMeta,
 }: Props) {
-  // Group chips: each group once, in played order; click = its next appearance after the current slide
-  const chips = groupStarts && groupStarts.length > 1
-    ? Array.from(new Map(groupStarts.map(i => [slides[i]!.label, i])).keys())
-    : []
-  const jumpTo = (label: string) => {
-    const cur = slides.findIndex(s => s.id === activeSlideId)
-    const starts = groupStarts!.filter(i => slides[i]!.label === label)
-    const hit = starts.find(i => i > cur) ?? starts[0]
-    if (hit === undefined) return
-    const id = slides[hit]!.id
-    if (isItemLive) onGoLive(id)
-    else            onSelect(id)
-  }
   const [jedaEditId, setJedaEditId] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ slide: Slide; pos: MenuPos } | null>(null)
   const menuItems: MenuItem[] = menu ? [
@@ -109,23 +94,6 @@ export function SlideGrid({
           </span>
         )}
       </div>
-      {chips.length > 0 && (
-        <div className="flex items-center gap-1 mb-2 flex-wrap">
-          <span className="text-[9px] mr-0.5" style={{ color: '#64748b' }}>Lompat:</span>
-          {chips.map(label => {
-            const bg  = slideLabelColor(label)
-            const key = KIND_KEY[groupKind(label)]
-            return (
-              <button key={label} onClick={() => jumpTo(label)}
-                title={`Lompat ke ${label}${key ? ` (tombol ${key} = ${groupKind(label) === 'verse' ? 'Verse' : label} berikutnya)` : ''}`}
-                className="text-[10px] font-bold px-2 py-0.5 rounded"
-                style={{ background: bg, color: readableOn(bg) }}>
-                {label}{key ? <span style={{ opacity: 0.6, marginLeft: 4, fontSize: 8 }}>{key}</span> : null}
-              </button>
-            )
-          })}
-        </div>
-      )}
       <div ref={gridRef} className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${MIN_CARD_W}px, 1fr))` }}>
         {slides.map((slide, idx) => {
           const isActive = slide.id === activeSlideId

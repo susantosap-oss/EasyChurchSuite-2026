@@ -148,6 +148,8 @@ export interface ServiceItem {
   textStyle: TextStyle
   mediaUrl?: string
   mediaType?: MediaType
+  /** Presentations: the library PDF the pages came from (Slide Show PowerPoint plays its kept PPTX) */
+  sourceFile?: string
   groupAnimations?: Record<string, TextAnimation>  // per group ("Verse", "Chorus", …) — overrides textStyle.animation
   songId?: number          // songs.id in the database (songs only)
   songZhId?: number        // songs_zh.id — Mandarin song (operated like a song, own library)

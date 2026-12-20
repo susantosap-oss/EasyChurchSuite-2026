@@ -43,6 +43,7 @@ STATIC = {
     'bebasneue': ['BebasNeue-Regular'],
     'anton':     ['Anton-Regular'],
     'greatvibes': ['GreatVibes-Regular'],
+    'tenorsans': ['TenorSans-Regular'],   # seen in speakers' decks (2026-12)
 }
 WEIGHT_NAME = {100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium',
                600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black'}

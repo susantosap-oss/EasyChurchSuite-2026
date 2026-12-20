@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import { FontPickerModal } from '../shared/FontPickerModal'
 import { PresentationFonts } from './PresentationFonts'
+import { PointerTab } from './PointerTab'
 import type { BgLibrary } from '../center/BackgroundPanels'
 import type { SlideBackground } from '../types'
 import type { SceneRef } from '../left/SaveSceneModal'
@@ -15,7 +16,7 @@ import {
 import { DEFAULT_TEXT_STYLE, IMAGE_FILL_LABEL } from '../types'
 import { sendMatrixCommands } from '@/lib/matrix'
 
-type Tab = 'teks' | 'background' | 'animasi' | 'scene' | 'output' | 'wall' | 'performa'
+type Tab = 'teks' | 'background' | 'animasi' | 'scene' | 'output' | 'wall' | 'pointer' | 'performa'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'teks',       label: '🔤 Teks' },
@@ -24,6 +25,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'scene',      label: '📋 Scene' },
   { id: 'output',     label: '🖥 Output' },
   { id: 'wall',       label: '🧱 Wall / Matrix' },
+  { id: 'pointer',    label: '🎯 Pointer' },
   { id: 'performa',   label: '⚡ Performa' },
 ]
 
@@ -191,6 +193,7 @@ export function SettingsModal({ settings, bgLibrary, currentScene, onSave, onCre
             {tab === 'scene' && <SceneTab currentScene={currentScene} onCreateScene={onCreateScene} onDone={onClose} />}
             {tab === 'output' && <OutputTab draft={draft} setDraft={setDraft} />}
             {tab === 'wall' && <WallTab draft={draft} setDraft={setDraft} />}
+            {tab === 'pointer' && <PointerTab value={draft.pointer} onChange={p => setDraft(d => ({ ...d, pointer: p }))} />}
             {tab === 'performa' && <PerformanceTab draft={draft} setDraft={setDraft} saved={settings} />}
           </div>
         </div>

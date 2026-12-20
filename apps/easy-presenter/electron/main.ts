@@ -7,6 +7,7 @@ import net from 'net'
 import { RemoteServer } from './remote'
 import { listSerialPorts, sendMatrix, type MatrixSendRequest } from './matrix'
 import { initCrashLog, logLine, crashLogDir, crashLogFile } from './crashLog'
+import { SlideShowRunner, type ShowEvent } from './slideshow'
 
 // One running instance only — a second copy would start a second server on the same data
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -373,6 +374,99 @@ ipcMain.handle('matrix:send', (_event, req: MatrixSendRequest) => sendMatrix(req
 ipcMain.handle('app:log-info', () => ({ dir: crashLogDir(), file: crashLogFile() }))
 ipcMain.handle('app:open-logs', () => shell.openPath(crashLogDir()))
 
+// ── Slide Show PowerPoint (speaker's presentation with its animations, on Display 1) ──
+
+const slideShow = new SlideShowRunner()
+let showHidOutput = false
+/** The show running now: replayed on the new Display 1 when a screen is plugged / unplugged */
+let showReq: { path: string; replace: { from: string; to: string }[] } | null = null
+let showSlide = 1
+/** Where the running show is: "x,y,w,h", or '' in a window */
+let showAt = ''
+/** Each start gets a number; events of a show that was replaced are not passed on */
+let showGen = 0
+
+/** Display 1 in physical pixels "x,y,w,h"; null = no Display 1 screen (PowerPoint plays in a window) */
+function showRect(): string | null {
+  const t = native.output.display1
+  const display = t.enabled ? pickDisplay(1, t.displayId) : null
+  const r = display ? screen.dipToScreenRect(null, display.bounds) : null
+  return r ? `${r.x},${r.y},${r.width},${r.height}` : null
+}
+
+function runShow(req: { path: string; replace: { from: string; to: string }[] }, gotoSlide: number | null,
+  settle: (r: { ok: true; total: number; visible: number[] } | { error: string }) => void) {
+  const gen = ++showGen
+  const rect = showRect()
+  showAt = rect ?? ''
+  let settled = false
+  const done = (r: Parameters<typeof settle>[0]) => { if (!settled) { settled = true; settle(r) } }
+  logLine('SLIDESHOW', `Mulai: ${req.path}${rect ? ` di ${rect}` : ' (jendela — tidak ada layar Display 1)'}`)
+  showReq = req
+  slideShow.start(req.path, req.replace, rect, (e: ShowEvent) => {
+    if (gen !== showGen) return   // replaced by a restart on another screen
+    if (e.t === 'started') {
+      logLine('SLIDESHOW', `Tampil: ${e.placed ?? '?'} · ${e.total} slide`)
+      if (gotoSlide && gotoSlide > 1) slideShow.send(`goto ${gotoSlide}`)
+      // PowerPoint now covers Display 1: ECS's own output steps aside until the show ends
+      const out = outputWindows.get(1)
+      if (rect && out && !out.isDestroyed() && out.isVisible()) { out.hide(); showHidOutput = true }
+      // Keyboard / pointer back to ECS (PowerPoint took the focus), which forwards them to the show
+      if (rect && operatorWindow && !operatorWindow.isDestroyed()) {
+        operatorWindow.setAlwaysOnTop(true)
+        operatorWindow.focus()
+        operatorWindow.setAlwaysOnTop(false)
+      }
+      done({ ok: true, total: e.total, visible: e.visible })
+    }
+    if (e.t === 'state') showSlide = e.slide
+    if (e.t === 'error') { logLine('SLIDESHOW', `Error: ${e.msg}`); done({ error: e.msg }) }
+    if (e.t === 'ended') {
+      const out = outputWindows.get(1)
+      if (showHidOutput && out && !out.isDestroyed()) out.showInactive()
+      showHidOutput = false
+      showReq = null
+      done({ error: 'Slide show berhenti sebelum mulai' })
+      logLine('SLIDESHOW', 'Selesai')
+    }
+    // A restart's "started" is not news for the operator UI (it keeps its state)
+    if (e.t === 'started' && gotoSlide) return
+    operatorWindow?.webContents.send('slideshow:event', e)
+  })
+}
+
+/** Screen plugged / unplugged during a show: same slide again, on the (new) Display 1 */
+function replaceShow() {
+  const req = showReq
+  if (!req || !slideShow.running) return
+  const slide = showSlide
+  const rect = showRect()
+  if ((rect ?? '') === showAt) return   // Display 1 did not move (e.g. only the Stage screen changed)
+  logLine('SLIDESHOW', `Layar berubah — slide show dipindah${rect ? ` ke ${rect}` : ' ke jendela'} (slide ${slide})`)
+  showGen++                     // the old show's events (its "ended") are not passed on
+  const out = outputWindows.get(1)
+  if (showHidOutput && out && !out.isDestroyed()) out.showInactive()
+  showHidOutput = false
+  slideShow.stop(() => runShow(req, slide, r => {
+    if ('error' in r) operatorWindow?.webContents.send('slideshow:event', { t: 'error', msg: r.error })
+  }))
+}
+
+/** Resolves when the show is on screen ({ ok }) or could not start ({ error }) */
+ipcMain.handle('slideshow:start', (_event, req: { path: string; replace?: { from: string; to: string }[] }) =>
+  new Promise<{ ok: true; total: number; visible: number[] } | { error: string }>(resolve => {
+    if (process.platform !== 'win32') { resolve({ error: 'Slide Show PowerPoint hanya di Windows' }); return }
+    if (!req?.path || !/\.(pptx|pptm|ppsx|ppsm|potx|potm|ppt|pps)$/i.test(req.path) || !existsSync(req.path)) {
+      resolve({ error: 'File presentasi tidak ditemukan' }); return
+    }
+    showSlide = 1
+    runShow({ path: req.path, replace: req.replace ?? [] }, null, resolve)
+  }))
+ipcMain.on('slideshow:cmd', (_event, cmd: string) => {
+  if (cmd === 'stop') slideShow.stop()
+  else slideShow.send(String(cmd))
+})
+
 ipcMain.handle('app:gpu-info', () => app.getGPUFeatureStatus() as unknown as Record<string, string>)
 
 // ── Phone remote (Operator / Speaker) ──
@@ -461,6 +555,8 @@ Log: ${join(app.getPath('userData'), 'server.log')}`)
   const replace = () => {
     connectorCache = null
     applyOutputs(native)
+    // Output windows are placed first: the show then goes onto the new Display 1
+    setTimeout(replaceShow, 1500)
     operatorWindow?.webContents.send('displays:changed')
   }
   screen.on('display-added', replace)
@@ -471,7 +567,7 @@ Log: ${join(app.getPath('userData'), 'server.log')}`)
   })
 })
 
-app.on('will-quit', () => { serverProcess?.kill(); remote?.stop() })
+app.on('will-quit', () => { slideShow.stop(); serverProcess?.kill(); remote?.stop() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

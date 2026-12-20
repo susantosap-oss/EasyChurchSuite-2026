@@ -45,6 +45,12 @@ declare global {
     remoteRegenerate?: () => Promise<RemoteInfo | null>
     onRemoteCommand?: (cb: (cmd: unknown) => void) => () => void
     onRemoteClients?: (cb: (clients: RemoteInfo['clients']) => void) => () => void
+    /** Slide Show PowerPoint: play the kept presentation full screen on Display 1 */
+    slideshowStart?: (req: { path: string; replace?: { from: string; to: string }[] }) =>
+      Promise<{ ok: true; total: number; visible: number[] } | { error: string }>
+    /** next | prev | black | stop | goto <slide> */
+    slideshowCmd?: (cmd: string) => void
+    onSlideshowEvent?: (cb: (e: import('@/lib/slideshow').ShowEvent) => void) => () => void
   }
 
   interface RemoteInfo {

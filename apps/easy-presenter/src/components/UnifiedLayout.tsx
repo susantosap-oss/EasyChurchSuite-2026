@@ -36,6 +36,9 @@ import { StagePanel } from './right/StagePanel'
 import { applyTimerAction, DEFAULT_STAGE_LAYOUT, type StageMessage, type StageSnapshot, type StageTimer, type TimerAction } from '@/lib/stage'
 import { stageQuickSlide, stageSlide } from '@/lib/stageSnapshot'
 import { playSlides, findPlayedSlide, sourceSlideId, remapSlideId } from '@/lib/arrangement'
+import { pointerToken, mouseToken, pointerActionFor, worksInInput, type PointerAction } from '@/lib/pointer'
+import { pageForSlide, slideForPage, type ShowState } from '@/lib/slideshow'
+import { SlideShowBar } from './center/SlideShowBar'
 
 // Shown while the Urutan Ibadah is empty; never part of `items`, so edits to it are no-ops
 const EMPTY_ITEM: ServiceItem = {
@@ -71,6 +74,10 @@ export function UnifiedLayout() {
   const [isClearText, setIsClearText]     = useState(false)
   const [isLive, setIsLive]               = useState(false)
   const [quickSlide, setQuickSlide]       = useState<QuickSlide | null>(null)
+  // Slide Show PowerPoint running for a presentation item (PowerPoint on Display 1, ECS follows)
+  const [show, setShow]                   = useState<ShowState | null>(null)
+  const [showBusy, setShowBusy]           = useState(false)
+  const [showError, setShowError]         = useState('')
   const [runningText, setRunningText]     = useState<RunningText | null>(null)
   // Stage display: timer (also on the congregation's screens when asked) and message (Stage only)
   const [stageTimer, setStageTimer]       = useState<StageTimer | null>(null)
@@ -373,6 +380,7 @@ ${name}` }],
   }
 
   const handleNext = () => {
+    if (show && activeItem.id === show.itemId) { showCmd('next'); return }
     if (stepQuickVerse(1)) return
     setQuickSlide(null)
     const slides = activePlay
@@ -393,6 +401,7 @@ ${name}` }],
   }
 
   const handlePrev = () => {
+    if (show && activeItem.id === show.itemId) { showCmd('prev'); return }
     if (stepQuickVerse(-1)) return
     setQuickSlide(null)
     const slides = activePlay
@@ -404,6 +413,149 @@ ${name}` }],
     }
   }
 
+  // Presentation pointer (speaker's clicker, Settings → Pointer) — drives the PPT / PDF deck:
+  // the deck on air (even while the operator has another item open), else the deck open in the
+  // Center Panel (preview only). Songs / scripture are not touched. Returns false = not handled.
+  const isDeckItem = (i: ServiceItem | null): i is ServiceItem => !!i && i.type === 'media' && i.mediaType === 'slides'
+  const pointerDo = (action: PointerAction, dry = false): boolean => {
+    // Slide Show PowerPoint running: every click goes to PowerPoint (animations per click)
+    if (show) {
+      if (!dry) showCmd(action === 'blank' ? 'black' : action)
+      return true
+    }
+    const liveDeck = isLive && !quickSlide && isDeckItem(liveItem) ? liveItem : null
+    const deck = liveDeck ?? (isDeckItem(activeItem) ? activeItem : null)
+    if (!deck) return false
+    if (dry) return true
+    if (action === 'blank') {
+      if (liveDeck) handleClearText()
+      return true
+    }
+    const dir = action === 'next' ? 1 : -1
+    const slides = playSlides(deck)
+    const fromId = liveDeck ? liveSlideId : activeSlideId
+    const idx = slides.findIndex(s => s.id === fromId)
+    const to = slides[(idx < 0 ? 0 : idx + dir)]
+    if (!to) return true                               // first / last page: stay
+    if (liveDeck) {
+      setLiveSlideId(to.id)
+      setIsClearText(false)                            // next after Blank shows the page again (like PowerPoint)
+      if (deck.id === activeItem.id) setActiveSlideId(to.id)
+    } else {
+      setActiveSlideId(to.id)
+    }
+    return true
+  }
+  const pointerDoRef = useRef(pointerDo)
+  pointerDoRef.current = pointerDo
+  const showArrowRef = useRef(false)
+  showArrowRef.current = !!show && activeItem.id === show.itemId
+  const pointerCfg = appSettings.pointer
+  useEffect(() => {
+    // (pointerActionFor ignores the buttons when the pointer is switched off; ← / → for a slide show still work)
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName ?? ''
+      if (tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+      const token = pointerToken(e)
+      // While Slide Show PowerPoint plays the open item, ← / → step its clicks too (not whole pages)
+      const arrow = showArrowRef.current && (token === 'ArrowRight' ? 'next' : token === 'ArrowLeft' ? 'prev' : null)
+      const action = pointerActionFor(token, pointerCfg) ?? (arrow || null)
+      // In a single-line input (search box) only keys that do nothing there: Page Up / Down, media, F keys
+      if (!action || (tag === 'INPUT' && !worksInInput(token!))) return
+      // Holding the button: no auto-repeat through the deck (but no scrolling either)
+      if (pointerDoRef.current(action, e.repeat)) e.preventDefault()   // e.g. Page Down no longer scrolls the page
+    }
+    // Pointers in mouse mode: the Back / Forward mouse buttons
+    const onMouse = (e: MouseEvent) => {
+      const action = pointerActionFor(mouseToken(e), pointerCfg)
+      if (!action) return
+      e.preventDefault()                                // never browser Back / Forward
+      if (e.type === 'mouseup') pointerDoRef.current(action)
+    }
+    // Capture on document: before the Center Panel shortcuts (window, bubble), after Settings → Pointer
+    // recording / test (window, capture), so testing there never moves the deck on air.
+    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('mousedown', onMouse, true)
+    document.addEventListener('mouseup', onMouse, true)
+    document.addEventListener('auxclick', onMouse, true)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('mousedown', onMouse, true)
+      document.removeEventListener('mouseup', onMouse, true)
+      document.removeEventListener('auxclick', onMouse, true)
+    }
+  }, [pointerCfg])
+
+  // ── Slide Show PowerPoint ──
+  const showCmd = (cmd: string) => window.electronAPI?.slideshowCmd?.(cmd)
+  const showPending = useRef<{ itemId: string; file: string } | null>(null)
+  const releaseShowFonts = (file: string) => {
+    void fetch('/api/media/slideshow/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'release', file }) }).catch(() => {})
+  }
+  useEffect(() => window.electronAPI?.onSlideshowEvent?.(e => {
+    if (e.t === 'started') {
+      const p = showPending.current
+      if (p) setShow({ ...p, total: e.total, visible: e.visible, slide: e.visible[0] ?? 1, click: 0, clicks: 0, black: false })
+    } else if (e.t === 'state') {
+      setShow(s => s && { ...s, slide: e.slide, click: e.click, clicks: e.clicks, black: e.black })
+    } else if (e.t === 'error') {
+      setShowError(e.msg)
+    } else if (e.t === 'ended') {
+      const p = showPending.current
+      showPending.current = null
+      setShow(null)
+      if (p) releaseShowFonts(p.file)
+    }
+  }), [])
+
+  const startSlideShow = async (item: ServiceItem) => {
+    const api = window.electronAPI
+    if (!item.sourceFile || !api?.slideshowStart || show || showBusy) return
+    setShowBusy(true); setShowError('')
+    const file = item.sourceFile
+    try {
+      const prep = await fetch('/api/media/slideshow/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'prepare', file }) }).then(r => r.json() as Promise<{ path?: string; replace?: { from: string; to: string }[]; error?: string }>)
+      if (!prep.path) throw new Error(prep.error ?? 'File presentasi tidak ditemukan')
+      showPending.current = { itemId: item.id, file }
+      const res = await api.slideshowStart({ path: prep.path, replace: prep.replace })
+      if ('error' in res) { showPending.current = null; releaseShowFonts(file); throw new Error(res.error) }
+      // Start where the operator is: the page on air (or selected) in ECS
+      const at = item.slides.findIndex(sl => sl.id === (liveItem?.id === item.id ? liveSlideId : activeSlideId))
+      if (at > 0) showCmd(`goto ${slideForPage(res, at, item.slides.length)}`)
+    } catch (err) {
+      setShowError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setShowBusy(false)
+    }
+  }
+
+  // ECS follows the show: that page live (Display 2, Stage, phones, preview); Blank = page hidden
+  useEffect(() => {
+    if (!show) return
+    const item = items.find(i => i.id === show.itemId)
+    const slide = item?.slides[pageForSlide(show, show.slide, item.slides.length)]
+    if (!slide) return
+    setLiveSlideId(slide.id)
+    setIsLive(true)
+    setIsBlank(false)
+    setIsClearText(show.black)
+    setQuickSlide(null)
+    if (activeItemId === show.itemId) setActiveSlideId(slide.id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show?.itemId, show?.slide, show?.black])
+
+  // Another item put on air (or the item removed): the show ends, ECS's own Display 1 comes back
+  useEffect(() => {
+    if (!show) return
+    const gone = !items.some(i => i.id === show.itemId)
+    const other = isLive && liveItem != null && liveItem.id !== show.itemId
+    if (gone || other || quickSlide) showCmd('stop')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveItem?.id, isLive, items, quickSlide])
+
   // Single click: hanya pilih untuk preview / edit
   const handleSelectSlide = (id: string) => {
     setActiveSlideId(id)
@@ -412,6 +564,10 @@ ${name}` }],
 
   // Double click atau auto-advance tap tempo: langsung Go Live
   const handleGoLiveSlide = (id: string) => {
+    if (show && activeItem.id === show.itemId) {
+      const at = activeItem.slides.findIndex(sl => sl.id === id)
+      if (at >= 0) { showCmd(`goto ${slideForPage(show, at, activeItem.slides.length)}`); return }
+    }
     setActiveSlideId(id)
     setLiveSlideId(id)
     setIsLive(true)
@@ -600,6 +756,7 @@ ${name}` }],
       textStyle: { ...DEFAULT_TEXT_STYLE },
       mediaUrl: file.url,
       mediaType: file.mediaType,
+      ...(file.pages ? { sourceFile: file.id } : {}),
     }
     return newItem
   }
@@ -882,6 +1039,7 @@ ${name}` }],
         break
       }
       case 'deckStep': {
+        if (show && liveItem?.id === show.itemId) { showCmd(cmd.delta > 0 ? 'next' : 'prev'); break }
         // Only moves a Speaker presentation that is on air — never songs / verses
         if (!isLive || !liveItem?.id.startsWith(DECK_PREFIX)) break
         const idx  = liveItem.slides.findIndex(s => s.id === liveSlideId)
@@ -1002,6 +1160,24 @@ ${name}` }],
             </div>
           </div>
         ) : (
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        {(show || (activeItem.type === 'media' && activeItem.mediaType === 'slides' && activeItem.sourceFile)) && (
+          <SlideShowBar
+            show={show}
+            showTitle={show ? items.find(i => i.id === show.itemId)?.title ?? '' : ''}
+            item={activeItem}
+            busy={showBusy}
+            error={showError}
+            canRun={typeof window !== 'undefined' && !!window.electronAPI?.slideshowStart}
+            onStart={() => void startSlideShow(activeItem)}
+            onCmd={showCmd}
+            onOpenShowItem={() => {
+              const it = show && items.find(i => i.id === show.itemId)
+              if (it) { setActiveItemId(it.id); if (liveSlideId) setActiveSlideId(liveSlideId) }
+            }}
+            onDismissError={() => setShowError('')}
+          />
+        )}
         <CenterPanel
           item={activeItem}
           activeSlideId={activeSlideId}
@@ -1031,6 +1207,7 @@ ${name}` }],
           onSetArrangement={arrangementId => setItemArrangement(activeItem.id, { arrangementId })}
           onEditArrangements={() => setArrEditItemId(activeItem.id)}
         />
+        </div>
         )}
 
         <RightPanel

@@ -6,6 +6,7 @@ import { textSettingsToStyle, chromaApplies } from '@/components/settings/appSet
 import { RunningTextOverlay, tickerHeight } from '@/components/shared/RunningTextOverlay'
 import { PropsLayer } from '@/components/shared/PropsLayer'
 import { OutputTimer } from '@/components/shared/OutputTimer'
+import { LyricShowLayers } from '@/components/shared/LyricVideoLayer'
 import { openOutputChannel, runningTextOn, type OutputMessage, type OutputState } from '@/lib/outputBus'
 import { setLowSpec } from '@/lib/perfMode'
 import type { SlideBackground, TextStyle } from '@/components/types'
@@ -115,6 +116,9 @@ export default function OutputPage() {
             />
           ) : null
         )}
+
+        {/* Video Lirik over the background (text of the slide is empty while it runs) */}
+        {state && !state.blank && !state.media && state.lyricVideo && <LyricShowLayers show={state.lyricVideo} />}
 
         {/* Props behave like the running text: Blank does not hide them (Clear → Props / Shift+L does) */}
         {state && state.propsOn?.[`display${display}`] && (

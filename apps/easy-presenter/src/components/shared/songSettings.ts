@@ -42,10 +42,13 @@ export function applySongSettings(item: ServiceItem, settings: SongSettings | nu
   return {
     ...item,
     background:      settings.background ?? item.background,
-    textStyle:       settings.textStyle ? { ...item.textStyle, ...settings.textStyle } : item.textStyle,
+    textStyle:       settings.animation
+      ? { ...item.textStyle, ...settings.textStyle, animation: settings.animation }
+      : settings.textStyle ? { ...item.textStyle, ...settings.textStyle } : item.textStyle,
     groupAnimations: settings.groupAnimations,
     bgPlaylist:      settings.bgPlaylist,
     activeBgId:      settings.activeBgId,
+    lyricVideo:      settings.lyricVideo,
     arrangements:    settings.arrangements,
     arrangementId:   settings.defaultArrangementId,
     defaultArrangementId: settings.defaultArrangementId,

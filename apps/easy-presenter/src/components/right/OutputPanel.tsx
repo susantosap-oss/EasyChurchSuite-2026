@@ -3,6 +3,8 @@
 import { SlideCanvas } from '../shared/SlideCanvas'
 import type { Slide, SlideBackground, TextStyle, MediaControl, MediaStatus, ImageFill } from '../types'
 import { OutputVideo } from './OutputVideo'
+import { LyricShowLayers } from '../shared/LyricVideoLayer'
+import type { LyricShow } from '@/lib/lyricVideo'
 import { RunningTextOverlay, tickerHeight } from '../shared/RunningTextOverlay'
 import { runningTextOn, type RunningText } from '@/lib/outputBus'
 import { PropsLayer } from '../shared/PropsLayer'
@@ -37,12 +39,14 @@ interface Props {
   previewProps: PropDef[]
   /** Clear Background is on */
   clearBg: boolean
+  /** Video Lirik on air */
+  lyricShow?: LyricShow | null
 }
 
 export function OutputPanel({
   liveSlide, isBlank, isLive, background, imageFill, textStyle,
   liveMediaUrl, liveMediaType, runningText, chromaKey, keyLive, subtitle, subtitleSize, mediaControl, onMediaStatus,
-  onNext, onPrev, onBlank, onGoLive, previewProps, clearBg,
+  onNext, onPrev, onBlank, onGoLive, previewProps, clearBg, lyricShow,
 }: Props) {
   const showMedia = isLive && !isBlank && liveMediaUrl && liveMediaType
   const idleColor = chromaKey ?? '#000'
@@ -98,6 +102,7 @@ export function OutputPanel({
                 <span className="text-[10px]" style={{ color: '#1f2937' }}>Belum ada output</span>
               </div>
             )}
+            {liveSlide && !showMedia && lyricShow && <LyricShowLayers show={lyricShow} />}
             {/* Like the output: Blank does not hide props */}
             <PropsLayer props={previewProps} width={PREVIEW_W}
               bottomReserve={runningText && runningTextOn(runningText, 1) ? tickerHeight(PREVIEW_W) : 0} />

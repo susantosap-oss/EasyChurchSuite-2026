@@ -14,6 +14,8 @@ import { ImportSongsModal } from './ImportSongsModal'
 import { ArrangementModal } from '../center/ArrangementModal'
 import { SpellReviewModal } from './SpellReviewModal'
 import { buildSongIndex, searchSongs, type LyricHit } from '@/lib/songSearch'
+import { songAnimationOf, withSongAnimation, SONG_ANIMATION_SAVED, type SongAnimationSavedDetail } from '@/lib/songAnimation'
+import { SONG_LYRIC_VIDEO_SAVED, type SongLyricVideoSavedDetail } from '@/lib/lyricVideo'
 
 interface DbSong {
   id: number
@@ -65,9 +67,25 @@ export function SongLibrary({ onAdd }: Props) {
       if (d.zh) return
       setSongs(prev => prev.map(s => (s.id === d.songId ? { ...s, settings: withArrangements(s.settings, d) } : s)))
     }
+    const onAnim = (e: Event) => {
+      const d = (e as CustomEvent<SongAnimationSavedDetail>).detail
+      setSongs(prev => prev.map(s => (s.id === d.songId
+        ? { ...s, settings: withSongAnimation((s.settings ?? {}) as Record<string, unknown>, d.animation) as unknown as SongSettings }
+        : s)))
+    }
     window.addEventListener(SONG_SETTINGS_SAVED, onSaved)
     window.addEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
+    window.addEventListener(SONG_ANIMATION_SAVED, onAnim)
+    const onLv = (e: Event) => {
+      const d = (e as CustomEvent<SongLyricVideoSavedDetail>).detail
+      setSongs(prev => prev.map(s => (s.id === d.songId
+        ? { ...s, settings: { ...(s.settings ?? {}), lyricVideo: d.lyricVideo ?? undefined } as SongSettings }
+        : s)))
+    }
+    window.addEventListener(SONG_LYRIC_VIDEO_SAVED, onLv)
     return () => {
+      window.removeEventListener(SONG_LYRIC_VIDEO_SAVED, onLv)
+      window.removeEventListener(SONG_ANIMATION_SAVED, onAnim)
       window.removeEventListener(SONG_SETTINGS_SAVED, onSaved)
       window.removeEventListener(SONG_ARRANGEMENTS_SAVED, onArr)
     }
@@ -136,7 +154,8 @@ export function SongLibrary({ onAdd }: Props) {
       id: dbId,
       title: item.title,
       artist: item.subtitle,
-      settings: null,
+      // saved together with the new song (it reaches the list after the save event)
+      settings: item.lyricVideo ? ({ lyricVideo: item.lyricVideo } as SongSettings) : null,
       slides: item.slides.map((s, i) => ({
         id: i,
         slide_order: i + 1,
@@ -344,7 +363,7 @@ export function SongLibrary({ onAdd }: Props) {
 
       {editing && (
         <AddSongModal
-          song={editing}
+          song={{ ...editing, animation: songAnimationOf(editing.settings), lyricVideo: editing.settings?.lyricVideo ?? null }}
           onClose={() => setEditing(null)}
         />
       )}

@@ -12,6 +12,26 @@ const ENTER_EASING: Record<string, string> = {
 const LOOP_EASING: Record<string, string> = {
   neon: 'linear',
 }
+/** These play their units in scattered order, not left to right */
+const SCATTERED = new Set(['shatter', 'dissolve'])
+
+/** 0..1, fixed per index (no Math.random: every screen must show the same thing) */
+const hash = (n: number) => { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x) }
+
+/** A step that visits every index 0..n-1 once in a jumbled order */
+function scatterStep(n: number): number {
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+  for (const p of [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]) if (p < n && gcd(p, n) === 1) return p
+  return 1
+}
+
+function unitCount(text: string, unit: TextAnimation['unit']): number {
+  if (unit === 'slide') return 1
+  const lines = text.split('\n')
+  if (unit === 'line') return lines.length
+  const words = lines.flatMap(l => l.split(/\s+/).filter(Boolean))
+  return unit === 'word' ? words.length : words.reduce((n, w) => n + Array.from(w).length, 0)
+}
 
 interface Props {
   text: string
@@ -33,9 +53,13 @@ export function AnimatedText({ text, anim: animIn, style, delayMs = 0 }: Props) 
   const lowSpec = useLowSpec()
   const anim = lowSpec ? { ...animIn, loop: 'none' as const } : animIn
   const enterMs = anim.enter === 'none' ? 0 : anim.duration
+  const scattered = SCATTERED.has(anim.enter) && anim.unit !== 'slide'
+  const total = scattered ? unitCount(text, anim.unit) : 0
+  const step  = scattered ? scatterStep(total) : 1
 
   const unitStyle = (i: number): CSSProperties => {
-    const delay = startDelay + i * anim.stagger
+    const order = scattered && total > 1 ? (i * step) % total : i
+    const delay = startDelay + order * anim.stagger
     const parts: string[] = []
     if (anim.enter !== 'none') {
       parts.push(`ec-in-${anim.enter} ${anim.duration}ms ${ENTER_EASING[anim.enter] ?? 'ease-out'} ${delay}ms both`)
@@ -45,7 +69,16 @@ export function AnimatedText({ text, anim: animIn, style, delayMs = 0 }: Props) 
     }
     // No willChange per-span: avoids creating N GPU compositing layers (1 per animated char/word).
     // Loop animations run inside a single parent layer instead (see base below).
-    return parts.length ? { animation: parts.join(', ') } : {}
+    if (!parts.length) return {}
+    if (anim.enter === 'shatter') {
+      return {
+        animation: parts.join(', '),
+        ['--ec-sx' as string]: `${((hash(i) - 0.5) * 4).toFixed(2)}em`,
+        ['--ec-sy' as string]: `${((hash(i + 101) - 0.5) * 3).toFixed(2)}em`,
+        ['--ec-sr' as string]: `${Math.round((hash(i + 202) - 0.5) * 240)}deg`,
+      }
+    }
+    return { animation: parts.join(', ') }
   }
 
   // Promote the whole text block to one GPU layer when loop animations run indefinitely.

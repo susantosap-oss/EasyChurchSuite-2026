@@ -1,13 +1,24 @@
 'use client'
 
-import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
-import type { ServiceItem } from '../types'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import type { ServiceItem, TextAnimation } from '../types'
+import { SongAnimationPicker } from './SongAnimationPicker'
+import { defaultGroupAnimations, normalizeSettings, type AppSettings } from '../settings/appSettings'
+import {
+  DEFAULT_SONG_ANIMATION, isDefaultSongAnimation, sameSongAnimation, SONG_ANIMATION_SAVED,
+  type SongAnimation, type SongAnimationSavedDetail,
+} from '@/lib/songAnimation'
 import { DEFAULT_SONG_BG, DEFAULT_TEXT_STYLE } from '../types'
 import { SlideCanvas } from '../shared/SlideCanvas'
 import { parseLyrics, slidesToLyrics, isLabelLine } from '@/lib/lyrics'
 import { CaseButtons } from '../shared/CaseButtons'
 import { replaceWord, isSureTypo } from '@/lib/spell/text'
 import { useSpellCheck, WordFixChip, addToDictionary } from './SpellCheck'
+import {
+  clipNumberOf, clipTitle, SONG_LYRIC_VIDEO_SAVED,
+  type LyricClip, type LyricVideo, type SongLyricVideoSavedDetail,
+} from '@/lib/lyricVideo'
+import { SongClipImport, useSongClips } from './SongClipImport'
 
 /**
  * window event fired after a library song is saved in the editor (detail: EditableSong) —
@@ -21,6 +32,10 @@ export interface EditableSong {
   title: string
   artist: string
   slides: Array<{ label: string; lyrics: string }>
+  /** Text animation of the song; on save: set only when it was changed (service-only songs apply it) */
+  animation?: SongAnimation
+  /** Video Lirik of the song; on save: set only when its clips were changed */
+  lyricVideo?: LyricVideo | null
 }
 
 interface Props {
@@ -53,20 +68,34 @@ const LINES_OPTIONS: Array<{ value: number; label: string }> = [
   { value: 4, label: '4' },
 ]
 
+const NO_CLIPS: LyricClip[] = []
+
 const QUICK_LABELS = ['Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Tag', 'Intro', 'Outro']
 
 /**
  * One slide of the editor preview. Memoised: typing redraws only the slide whose text changed,
  * not every thumbnail of the song (that made the preview lag behind on slower church PCs).
  */
-const PreviewThumb = memo(function PreviewThumb({ n, label, text }: { n: number; label: string; text: string }) {
+const PreviewThumb = memo(function PreviewThumb({ n, label, text, selected, onSelect, clips, pool, onClip }: {
+  n: number; label: string; text: string; selected: boolean; onSelect: (i: number) => void
+  /** Video Lirik clips of this slide (empty = ECS text) and the clips to choose from */
+  clips: LyricClip[]; pool: LyricClip[]; onClip: (n: number, file: string) => void
+}) {
   const color = groupColor(label)
+  const clip  = clips[0]
   return (
-    <div className="rounded-lg overflow-hidden" style={{ border: '1px solid #2a3347', background: '#161b27' }}>
+    <div className="rounded-lg overflow-hidden cursor-pointer" onClick={() => onSelect(n - 1)}
+      title="Klik untuk lihat animasinya di preview"
+      style={{ border: `1px solid ${selected ? '#60a5fa' : '#2a3347'}`, background: '#161b27', boxShadow: selected ? '0 0 0 1px #60a5fa' : undefined }}>
       <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%' }}>
         <div className="absolute inset-0">
-          <SlideCanvas text={text} background={DEFAULT_SONG_BG}
+          <SlideCanvas text={clip ? '' : text} background={DEFAULT_SONG_BG}
             textStyle={DEFAULT_TEXT_STYLE} containerWidth={170} thumbnail />
+          {/* the lyric as the video shows it (its held frame) */}
+          {clip && (
+            <video key={clip.url} src={`${clip.url}#t=${clip.hold}`} muted playsInline preload="metadata"
+              className="absolute inset-0 w-full h-full" style={{ objectFit: 'contain', zIndex: 5, pointerEvents: 'none' }} />
+          )}
         </div>
         <div className="absolute bottom-1 left-1 text-[9px] font-mono px-1 rounded"
           style={{ background: 'rgba(0,0,0,0.6)', color: '#cbd5e1', zIndex: 10 }}>{n}</div>
@@ -75,6 +104,20 @@ const PreviewThumb = memo(function PreviewThumb({ n, label, text }: { n: number;
       <div className="px-2 py-1 text-[10px] font-semibold truncate" style={{ background: color, color: '#ffffff' }}>
         {label}
       </div>
+      {/* 🎬 Video Lirik of this slide */}
+      {(pool.length > 0 || clips.length > 0) && (
+        <div className="px-1 py-1 flex items-center gap-1" style={{ background: '#0f1117' }} onClick={e => e.stopPropagation()}>
+          <span className="text-[10px]" title="Video lirik slide ini">🎬</span>
+          <select value={clip?.file ?? ''} onChange={e => onClip(n, e.target.value)}
+            className="flex-1 min-w-0 text-[10px] px-1 py-0.5 rounded"
+            style={{ background: clip ? '#1e3a2f' : '#1e2535', color: clip ? '#86efac' : '#94a3b8', border: `1px solid ${clip ? '#166534' : '#2a3347'}` }}
+            title={clip ? `${clip.name} · berhenti di ${clip.hold.toFixed(1)} dtk` : 'Tanpa video — teks ECS'}>
+            <option value="">— teks ECS —</option>
+            {pool.map(c => <option key={c.file} value={c.file}>{clipTitle(c.name)}</option>)}
+          </select>
+          {clips.length > 1 && <span className="text-[9px]" style={{ color: '#86efac' }} title="Beberapa klip (diatur di panel Video Lirik)">×{clips.length}</span>}
+        </div>
+      )}
     </div>
   )
 })
@@ -92,11 +135,81 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
   const [dup, setDup] = useState<{ song: { id: number; title: string; artist: string }; title: string; slides: Array<{ label: string; lyrics: string }> } | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
+  // ── Video Lirik: one transparent clip per slide (MOV from After Effects, converted by ECS) ──
+  const clipState = useSongClips(song?.lyricVideo ?? null)
+  const { clipMap, pool, setSlideClip } = clipState
+  /** Lyrics empty: imported clips become the slides — one per file, in file order */
+  const onClipsImported = (names: string[]) => {
+    if (lyrics.trim()) return false
+    const titles = names.map(clipTitle)
+    setLyrics(titles.map(t => `[${t}]\n${t}`).join('\n\n'))
+    // the clip names stand in for the lyrics — not typos (Bridge ≠ Bride)
+    setIgnored(prev => { const n = new Set(prev); for (const t of titles) for (const w of t.split(/[^\p{L}]+/u)) if (w) n.add(w.toLowerCase()); return n })
+    setMaxLines(0)
+    return true
+  }
+  const lyricVideoValue = (): LyricVideo | null => {
+    const clips = Object.fromEntries(Object.entries(clipMap).filter(([, v]) => v.length)) as Record<number, LyricClip[]>
+    const first = Object.values(clips)[0]?.[0]
+    if (!first) return null
+    return {
+      kind: 'clips', prefix: clipNumberOf(first.name)?.prefix ?? '', clips,
+      file: '', url: '', name: 'Per slide', markers: [], mode: 'slide',
+      ...(song?.lyricVideo?.off ? { off: true } : {}),
+    }
+  }
+  /** Save the clips to a library song (only when changed here) and tell the service / library */
+  const saveLyricVideo = async (id: number) => {
+    if (!clipState.changed) return
+    const lyricVideo = lyricVideoValue()
+    const res = await fetch(`/api/songs/${id}/`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lyricVideo }),
+    })
+    if (!res.ok) throw new Error('Gagal menyimpan Video Lirik')
+    window.dispatchEvent(new CustomEvent<SongLyricVideoSavedDetail>(SONG_LYRIC_VIDEO_SAVED, { detail: { songId: id, lyricVideo } }))
+  }
+
+  // ── Text animation of the song ──
+  const initialAnim = useRef(song?.animation ?? DEFAULT_SONG_ANIMATION).current
+  const [anim, setAnim]             = useState<SongAnimation>(initialAnim)
+  const [previewIdx, setPreviewIdx] = useState(0)
+  // Settings ⚙ → Animasi defaults, shown while the song is on Default (read only — nothing pushed to the outputs)
+  const [defaultGroups, setDefaultGroups] = useState<Record<string, TextAnimation>>({})
+  useEffect(() => {
+    fetch('/api/settings/')
+      .then(r => r.json() as Promise<{ settings?: Partial<AppSettings> | null }>)
+      .then(d => setDefaultGroups(defaultGroupAnimations(normalizeSettings(d.settings)) ?? {}))
+      .catch(() => {})
+  }, [])
+  const animChanged = !sameSongAnimation(anim, initialAnim)
+
+  /** PUT the animation to a library song; every copy in the service and the library cache follow */
+  const saveAnimation = async (id: number) => {
+    const res = await fetch(`/api/songs/${id}/`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ animation: anim }),
+    })
+    const data = await res.json() as { error?: string }
+    if (!res.ok || data.error) throw new Error(data.error ?? 'Gagal menyimpan animasi')
+  }
+  const announceAnimation = (id: number) =>
+    window.dispatchEvent(new CustomEvent<SongAnimationSavedDetail>(SONG_ANIMATION_SAVED, { detail: { songId: id, animation: anim } }))
+
   // ── Typo check (Indonesian + English), runs while typing ──
   const [ignored, setIgnored]           = useState<Set<string>>(new Set())
   const [confirmTypos, setConfirmTypos] = useState(false)
   const spell = useSpellCheck([lyrics, title], ignored)
 
+  // Video Lirik clip names stand in for lyrics on clip slides — not typos (Bridge ≠ Bride)
+  useEffect(() => {
+    if (!pool.length) return
+    setIgnored(prev => {
+      const n = new Set(prev)
+      for (const c of pool) for (const w of clipTitle(c.name).split(/[^\p{L}]+/u)) if (w) n.add(w.toLowerCase())
+      return n.size === prev.size ? prev : n
+    })
+  }, [pool])
   const ignoreWord = (w: string) => setIgnored(prev => new Set(prev).add(w.toLowerCase()))
   const fixWord = (from: string, to: string) => {
     setLyrics(prev => replaceWord(prev, from, to).text)
@@ -153,7 +266,9 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
     subtitle: artist.trim(),
     slides: sl.map((s, i) => ({ id: `${idBase}_s${i + 1}`, label: s.label, text: s.lyrics })),
     background: { ...DEFAULT_SONG_BG },
-    textStyle: { ...DEFAULT_TEXT_STYLE },
+    textStyle: { ...DEFAULT_TEXT_STYLE, ...(anim.all ? { animation: anim.all } : {}) },
+    ...(isDefaultSongAnimation(anim) ? {} : { groupAnimations: anim.groups ?? {} }),
+    ...(lyricVideoValue() ? { lyricVideo: lyricVideoValue()! } : {}),
   })
 
   const validate = () => {
@@ -179,7 +294,11 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
 
     setSaving(true)
     if (song) {
-      const edited: EditableSong = { id: song.id, title: saveTitle.trim(), artist: artist.trim(), slides: saveSlides }
+      const edited: EditableSong = {
+        id: song.id, title: saveTitle.trim(), artist: artist.trim(), slides: saveSlides,
+        ...(animChanged ? { animation: anim } : {}),
+        ...(clipState.changed ? { lyricVideo: lyricVideoValue() } : {}),
+      }
       try {
         if (song.id != null) {
           const res = await fetch(`/api/songs/${song.id}/`, {
@@ -190,6 +309,8 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
           const data = await res.json() as { error?: string }
           if (!res.ok || data.error) throw new Error(data.error ?? 'Gagal menyimpan')
           window.dispatchEvent(new CustomEvent<EditableSong>(SONG_EDITED, { detail: edited }))
+          if (animChanged) { await saveAnimation(song.id); announceAnimation(song.id) }
+          await saveLyricVideo(song.id)
         }
         onSaved?.(edited)
         onClose()
@@ -215,8 +336,12 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
       const data = await res.json() as { id?: number; error?: string; duplicate?: { id: number; title: string; artist: string } }
       if (res.status === 409 && data.duplicate) { setDup({ song: data.duplicate, title: saveTitle, slides: saveSlides }); return }
       if (!res.ok || data.error) throw new Error(data.error ?? 'Gagal menyimpan')
+      const custom = data.id != null && !isDefaultSongAnimation(anim)
+      if (custom) await saveAnimation(data.id!)
+      if (data.id != null) await saveLyricVideo(data.id)
 
       onAdded?.(buildItem(`song_${data.id}`, data.id, saveTitle, saveSlides))
+      if (custom) announceAnimation(data.id!)
       onClose()
     } catch (err) {
       setError(`Gagal simpan ke database: ${err instanceof Error ? err.message : 'Terjadi kesalahan'}`)
@@ -241,7 +366,11 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
       const data = await res.json() as { error?: string }
       if (!res.ok || data.error) throw new Error(data.error ?? 'Gagal menyimpan')
       window.dispatchEvent(new CustomEvent<EditableSong>(SONG_EDITED, { detail: edited }))
+      const custom = !isDefaultSongAnimation(anim)
+      if (custom) await saveAnimation(dup.song.id)
+      await saveLyricVideo(dup.song.id)
       onAdded?.(buildItem(`song_${dup.song.id}`, dup.song.id, dup.title, dup.slides))
+      if (custom) announceAnimation(dup.song.id)
       onClose()
     } catch (err) {
       setError(`Gagal simpan ke database: ${err instanceof Error ? err.message : 'Terjadi kesalahan'}`)
@@ -370,6 +499,11 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
               ))}
             </div>
 
+            <SongAnimationPicker value={anim} onChange={setAnim} defaultGroups={defaultGroups}
+              slides={previewSlides} selected={previewIdx} />
+
+            <SongClipImport state={clipState} slideCount={slides.length} onImported={onClipsImported} />
+
             <div className="flex-1 overflow-y-auto rounded-lg p-2.5 min-h-0"
               style={{ background: '#0f1117', border: '1px solid #2a3347' }}>
               {previewSlides.length === 0 ? (
@@ -381,7 +515,9 @@ export function AddSongModal({ onClose, onAdded, song, onSaved }: Props) {
               ) : (
                 <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
                   {previewSlides.map((s, i) => (
-                    <PreviewThumb key={i} n={i + 1} label={s.label} text={s.lyrics} />
+                    <PreviewThumb key={i} n={i + 1} label={s.label} text={s.lyrics}
+                      selected={i === previewIdx} onSelect={setPreviewIdx}
+                      clips={clipMap[i + 1] ?? NO_CLIPS} pool={pool} onClip={setSlideClip} />
                   ))}
                 </div>
               )}

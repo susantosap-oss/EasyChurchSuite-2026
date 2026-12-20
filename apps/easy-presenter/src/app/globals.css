@@ -88,6 +88,30 @@ input[type='range'] { accent-color: #3b82f6; }
 }
 @keyframes ec-in-flip { from { opacity: 0; transform: perspective(400px) rotateX(90deg) } to { opacity: 1; transform: none } }
 @keyframes ec-in-type { from { opacity: 0 } to { opacity: 1 } }
+/* Shatter: each piece flies in from its own scattered spot (--ec-sx / --ec-sy / --ec-sr per unit, set by AnimatedText;
+   the fallbacks are used when the whole block animates, e.g. the exit) */
+@keyframes ec-in-shatter {
+  from { opacity: 0; transform: translate(var(--ec-sx, 0), var(--ec-sy, 0.5em)) rotate(var(--ec-sr, 20deg)) scale(0.4) }
+  60%  { opacity: 1 }
+  to   { opacity: 1; transform: none }
+}
+/* Glitch: jumpy slices with a magenta / cyan colour split; ends with nothing left over (clip-path none) */
+@keyframes ec-in-glitch {
+  0%   { opacity: 0; transform: translateX(-0.12em) skewX(25deg); clip-path: inset(0 0 60% 0) }
+  10%  { opacity: 1; transform: translateX(0.1em); clip-path: inset(45% 0 20% 0); text-shadow: 0.06em 0 #ff00c8, -0.06em 0 #00f0ff }
+  25%  { transform: translateX(-0.07em) skewX(-15deg); clip-path: inset(10% 0 65% 0); text-shadow: -0.05em 0 #ff00c8, 0.05em 0 #00f0ff }
+  40%  { transform: translateX(0.05em); clip-path: inset(70% 0 0 0) }
+  55%  { opacity: 0.6; transform: translateX(-0.03em) skewX(8deg); clip-path: inset(0 0 0 0); text-shadow: 0.04em 0 #ff00c8, -0.04em 0 #00f0ff }
+  70%  { opacity: 1; transform: translateX(0.02em); clip-path: inset(30% 0 40% 0) }
+  85%  { transform: none; clip-path: none; text-shadow: 0.02em 0 #ff00c8, -0.02em 0 #00f0ff }
+  100% { opacity: 1; transform: none; clip-path: none }
+}
+/* Dissolve: pieces fade in out of a soft glow, in scattered order (AnimatedText shuffles the delays) */
+@keyframes ec-in-dissolve {
+  from { opacity: 0; filter: blur(0.05em) brightness(1.8) }
+  60%  { opacity: 0.85 }
+  to   { opacity: 1; filter: none }
+}
 /* New slide text waits (hidden) while the previous text plays its exit */
 @keyframes ec-appear  { from { opacity: 0 } to { opacity: 1 } }
 

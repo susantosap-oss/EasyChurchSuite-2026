@@ -4,6 +4,7 @@ import type { ItemType, SlideBackground, TextStyle, ImageFill } from '@/componen
 import type { AppSettings, ChromaTarget } from '@/components/settings/appSettings'
 import type { PropDef } from '@/lib/props'
 import type { StageTimer } from '@/lib/stage'
+import type { LyricShow } from '@/lib/lyricVideo'
 
 export const OUTPUT_CHANNEL = 'easychurch-output'
 
@@ -61,6 +62,8 @@ export interface OutputState {
   hardBlank: boolean
   /** Stage timer the operator also shows to the congregation (null = none — the default) */
   timer: StageTimer | null
+  /** Video Lirik on air: the transparent video replaces the slide text (null = normal text) */
+  lyricVideo?: LyricShow | null
 }
 
 export interface ChromaKeyState { color: string | null; for: ChromaTarget; subtitle: boolean; subtitleSize: number }

@@ -21,6 +21,9 @@ const ENTER_OPTIONS: { id: TextEnterEffect; label: string }[] = [
   { id: 'pop',        label: 'Pop' },
   { id: 'flip',       label: 'Flip' },
   { id: 'type',       label: 'Ketik' },
+  { id: 'shatter',    label: 'Shatter' },
+  { id: 'glitch',     label: 'Glitch' },
+  { id: 'dissolve',   label: 'Dissolve' },
 ]
 
 /** Exit = the chosen entrance played backwards when the slide changes */

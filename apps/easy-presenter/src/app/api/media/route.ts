@@ -4,7 +4,7 @@ import { join, basename, extname } from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { mediaDir, mediaKind, mediaFileUrl, displayName, isPlayable } from './shared'
-import { resolveFfmpeg, probeVideo, conversionReasons, enqueueConversion, jobFor } from '@/lib/ffmpeg.server'
+import { resolveFfmpeg, probeVideo, conversionReasons, enqueueConversion, jobFor, clipInfoOf } from '@/lib/ffmpeg.server'
 import { getServerSettings } from '@/lib/settings.server'
 import { enqueueOfficeConversion } from '@/lib/office.server'
 import { fontReports, type FontReport } from '@/lib/pptFonts.server'
@@ -12,6 +12,9 @@ import { fontReports, type FontReport } from '@/lib/pptFonts.server'
 const describe = (file: string, size: number, fonts?: Record<string, FontReport>) => ({
   file, name: displayName(file), kind: mediaKind(file), size, url: mediaFileUrl(file),
   playable: isPlayable(file), job: jobFor(file) ?? null,
+  // Transparent lyric video (converted by ECS) — attached to a song as Video Lirik
+  alpha: /\.alpha\.webm$/i.test(file),
+  clip: /\.alpha\.webm$/i.test(file) ? clipInfoOf(mediaDir(), file) : null,
   // PDF made from a PPTX: fonts that were lent / replaced / missing during the conversion
   fonts: fonts?.[file] ?? null,
 })
@@ -63,6 +66,12 @@ export async function POST(req: NextRequest) {
       const ext    = extname(stored).toLowerCase()
       if (!ff) {
         if (!isPlayable(stored)) note = 'FFmpeg tidak ditemukan — format ini tidak bisa diputar tanpa konversi'
+      } else if (info?.alpha) {
+        // Video Lirik (transparent): always to WebM VP9 + alpha — an H.264 MP4 would lose the transparency
+        const base   = stored.replace(/^\d+_/, '').replace(/\.[^.]+$/, '')
+        const height = Math.min(info.height || limits.maxHeight, limits.maxHeight)
+        enqueueConversion(ff, dir, stored, `${Date.now()}_${base}-${height}p.alpha.webm`, info, limits,
+          ['video transparan → WebM (Video Lirik)'], { alpha: true })
       } else if (info) {
         const reasons = conversionReasons(info, limits, ext)
         if (reasons.length && (limits.autoConvert || !isPlayable(stored))) {

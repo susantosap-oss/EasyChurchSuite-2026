@@ -50,6 +50,8 @@ interface Props {
   stagePanel: ReactNode
   /** A stage message is up or a timer runs — dot on the Stage tab */
   stageActive: boolean
+  /** Video Lirik on air (shown in the output preview) */
+  lyricShow?: import('@/lib/lyricVideo').LyricShow | null
 }
 
 export function RightPanel(props: Props) {

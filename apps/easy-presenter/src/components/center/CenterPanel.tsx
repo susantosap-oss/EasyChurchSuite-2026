@@ -44,6 +44,10 @@ interface Props {
   /** Songs: pick an arrangement (undefined = Default) / open the arrangement editor */
   onSetArrangement: (id: string | undefined) => void
   onEditArrangements: () => void
+  /** Songs: open / close the Video Lirik panel */
+  onLyricVideo?: () => void
+  /** Video Lirik with several parts on the live slide: ←/→ step through them first. true = handled */
+  onLyricStep?: (dir: 1 | -1) => boolean
 }
 
 /** Width / height of a picture (null until loaded / when it fails) */
@@ -70,7 +74,7 @@ const TYPE_BADGE: Record<string, { label: string; color: string }> = {
 export function CenterPanel({
   item, activeSlideId, liveSlideId, isLive,
   onSelectSlide, onGoLiveSlide, onGoLiveBackground, onClearLive, isClearLive, clearLayers, onEditSlide, onEditSong, bgLibrary, onUpdateItem, onUpdateTextStyle, onUpdateGroupAnimation,
-  mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground, defaultImageFill, onSetArrangement, onEditArrangements,
+  mediaControl, mediaStatus, onMediaControl, onSaveDefaultBackground, defaultImageFill, onSetArrangement, onEditArrangements, onLyricVideo, onLyricStep,
 }: Props) {
   const badge        = TYPE_BADGE[item.type] ?? TYPE_BADGE.announcement!
   const hasOverrides = item.slides.some(s => s.backgroundOverride || s.textStyleOverride)
@@ -194,11 +198,15 @@ export function CenterPanel({
   }, [isMedia, item, onGoLiveSlide])
 
   // Keyboard shortcuts — all non-media items
+  // latest handler without re-binding the keys (it changes with every part on air)
+  const lyricStepRef = useRef(onLyricStep)
+  lyricStepRef.current = onLyricStep
   useEffect(() => {
     if (isMedia) return
     const slides  = playOrder(item).slides
     // prev / next slide in play order (live song follows live)
     const step = (dir: -1 | 1) => {
+      if (isSongLive && lyricStepRef.current?.(dir)) return
       const curIdx = slides.findIndex(s => s.id === activeSlideId)
       const nextIdx = curIdx + dir
       if (nextIdx < 0 || nextIdx >= slides.length) return
@@ -287,6 +295,13 @@ export function CenterPanel({
             {(item.arrangements ?? []).map(a => <option key={a.id} value={a.id}>Urutan: {a.name}</option>)}
             <option value="__edit__">✎ Atur arrangement…</option>
           </select>
+        )}
+        {isSong && onLyricVideo && (
+          <button onClick={onLyricVideo}
+            title="Video Lirik: video teks transparan (After Effects) menggantikan teks ECS di output"
+            className="text-xs px-2 py-1 rounded flex-shrink-0"
+            style={{ background: item.lyricVideo && !item.lyricVideo.off ? '#4c1d95' : '#1e2535', color: item.lyricVideo && !item.lyricVideo.off ? '#ddd6fe' : '#94a3b8', border: '1px solid #2a3347' }}
+          >🎬{item.lyricVideo ? (item.lyricVideo.off ? ' Mati' : ' Video') : ''}</button>
         )}
         {isSong && (
           <button

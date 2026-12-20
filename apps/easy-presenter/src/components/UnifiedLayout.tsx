@@ -14,12 +14,13 @@ import { RightPanel } from './right/RightPanel'
 import { SlideEditModal } from './center/SlideEditModal'
 import { useBgLibrary } from './center/BackgroundPanels'
 import { useAppSettings } from './settings/useAppSettings'
-import { applyAppDefaults, applySettingsChange, defaultTextStyle, chromaColor, chromaApplies, propsShownOn, type AppSettings } from './settings/appSettings'
+import { applyAppDefaults, applySettingsChange, defaultTextStyle, defaultGroupAnimations, chromaColor, chromaApplies, propsShownOn, type AppSettings } from './settings/appSettings'
 import { SettingsModal } from './settings/SettingsModal'
 import { switchWall } from '@/lib/matrix'
 import { openOutputChannel, type OutputMessage, type OutputState, type RunningText } from '@/lib/outputBus'
 import type { ServiceItem, SlideBackground, TextStyle, Slide, ImageFill, SongArrangement } from './types'
 import { songRefOf, saveSongArrangements, SONG_ARRANGEMENTS_SAVED, type SongArrangementsSavedDetail } from './shared/songSettings'
+import { isDefaultSongAnimation, SONG_ANIMATION_SAVED, type SongAnimation, type SongAnimationSavedDetail } from '@/lib/songAnimation'
 import { ArrangementModal } from './center/ArrangementModal'
 import { DEFAULT_TEXT_STYLE, DEFAULT_SONG_BG, DEFAULT_SCRIPTURE_BG, resolveTextStyle, pickedBackground, withUniqueSlideIds, songIdOf, resolveImageFill } from './types'
 import { AddSongModal, SONG_EDITED, type EditableSong } from './left/AddSongModal'
@@ -39,6 +40,11 @@ import { playSlides, findPlayedSlide, sourceSlideId, remapSlideId } from '@/lib/
 import { pointerToken, mouseToken, pointerActionFor, worksInInput, globalPointerKeys, type PointerAction } from '@/lib/pointer'
 import { pageForSlide, slideForPage, type ShowState } from '@/lib/slideshow'
 import { SlideShowBar } from './center/SlideShowBar'
+import { LyricVideoBar } from './center/LyricVideoBar'
+import {
+  playTime, segmentOf, slideAtTime, isClips, clipParts, OUT_FADE, SONG_LYRIC_VIDEO_SAVED,
+  type LyricPlay, type LyricOut, type LyricClip, type LyricShow, type LyricVideo, type SongLyricVideoSavedDetail,
+} from '@/lib/lyricVideo'
 
 // Shown while the Urutan Ibadah is empty; never part of `items`, so edits to it are no-ops
 const EMPTY_ITEM: ServiceItem = {
@@ -273,12 +279,185 @@ export function UnifiedLayout() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // ── Video Lirik: a song's transparent lyric video replaces its text on the outputs ──
+  // Two kinds: one video for the whole song (markers per slide), or one numbered clip per slide.
+  const [lyricPlay, setLyricPlay] = useState<LyricPlay | null>(null)
+  const [lyricOut, setLyricOut]   = useState<LyricOut | null>(null)
+  /** Clips: which part of the live slide is on air (a slide number can hold several files) */
+  const [lyricPart, setLyricPart] = useState(0)
+  const [lyricBarItemId, setLyricBarItemId] = useState<string | null>(null)
+  const lvItem = isLive && !quickSlide && liveItem?.type === 'song' && liveItem.lyricVideo && !liveItem.lyricVideo.off ? liveItem : null
+  const lv     = lvItem?.lyricVideo ?? null
+  const lvClips = isClips(lv)
+  const lvPlay = lvItem ? playSlides(lvItem) : []
+  const lvIndex = lvItem ? lvPlay.findIndex(s => s.id === liveSlideId) : -1
+  /** Clips: the parts of a played slide — by its number in the song (a repeated slide reuses its clips) */
+  const partsFor = (slideId: string | null | undefined): LyricClip[] => {
+    if (!lvItem || !lv?.clips || !slideId) return []
+    const n = lvItem.slides.findIndex(s => s.id === sourceSlideId(slideId)) + 1
+    return n > 0 ? clipParts(lv, n) : []
+  }
+  const lvParts = lvClips ? partsFor(liveSlideId) : []
+  const lvClip = lvParts[Math.min(lyricPart, lvParts.length - 1)] ?? null
+  const lvNextClip = !lvClips ? null
+    : lvParts[lyricPart + 1] ?? (lvIndex >= 0 ? partsFor(lvPlay[lvIndex + 1]?.id)[0] ?? null : null)
+  const lvKey  = lvItem && lv
+    ? `${lvItem.id}|${lv.kind ?? 'song'}|${lvClips ? `${lv.prefix}:${Object.keys(lv.clips ?? {}).length}` : `${lv.url}|${lv.mode}`}` : ''
+  /** The ECS text stays off while the video carries the lyric (clips: only on slides that have a clip) */
+  const lvHidesText = !!lvItem && (!lvClips || !!lvClip)
+  // Slide changes made by the video itself (following markers) must not seek it again
+  const lvFollowed = useRef<string | null>(null)
+  const lyricPlayRef = useRef(lyricPlay)
+  lyricPlayRef.current = lyricPlay
+
+  useEffect(() => { if (!lvKey) { setLyricPlay(null); setLyricOut(null) } }, [lvKey])
+
+  // A slide goes live. Clips: the old clip plays its out-animation while the new one comes in (overlap) and
+  // holds. One video: Per slide = play its segment and hold; Putar utuh = jump to its marker.
+  useEffect(() => {
+    if (!lvKey || !lv) return
+    if (lvFollowed.current && lvFollowed.current === liveSlideId) { lvFollowed.current = null; return }
+    const now = Date.now()
+    if (lvClips) {
+      // stepping back (Prev) into a slide with several clips: its last clip, like the slide before in ProPresenter
+      const k = lvBack.current ? Math.max(0, lvParts.length - 1) : 0
+      lvBack.current = false
+      setLyricPart(k)
+      startClip(lvParts[k] ?? null, now)
+      return
+    }
+    const i = Math.max(0, lvIndex)
+    if (lv.mode === 'slide') {
+      const seg = segmentOf(lv.markers, i)
+      setLyricPlay({ url: lv.url, playing: true, base: seg.base, at: now, stopAt: seg.stopAt })
+    } else {
+      setLyricPlay(prev => {
+        const from = lv.markers[i] ?? (prev && prev.url === lv.url ? playTime(prev, now) : 0)
+        return { url: lv.url, playing: prev && prev.url === lv.url ? prev.playing : true, base: from, at: now, stopAt: null }
+      })
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveSlideId, lvKey])
+
+  /** Clips: the clip on air plays its out-animation while `clip` comes in and holds (overlap) */
+  function startClip(clip: LyricClip | null, now = Date.now()) {
+    const prev = lyricPlayRef.current
+    if (prev && prev.end != null) {
+      const t = playTime(prev, now)
+      // still before its hold (phrases left to play): the rest must not run on behind the new clip
+      const early = prev.stopAt != null && t < prev.stopAt - 0.05
+      setLyricOut(early
+        ? { url: prev.url, from: t, at: now, end: t + OUT_FADE, fade: true }
+        : { url: prev.url, from: t, at: now, end: prev.end })
+    } else setLyricOut(null)
+    setLyricPlay(clip ? { url: clip.url, playing: true, base: 0, at: now, stopAt: clip.hold, end: clip.duration } : null)
+  }
+  /** Next / Prev on a slide with several parts: step through its parts first. true = handled */
+  const lvBack = useRef(false)
+  const lyricStep = (dir: 1 | -1): boolean => {
+    if (!lvClips || activeItemId !== lvItem?.id) return false
+    const to = lyricPart + dir
+    if (to < 0 || to >= lvParts.length) {
+      // leaving the slide backwards: the slide before starts on its last clip (only this step)
+      if (dir < 0) { lvBack.current = true; setTimeout(() => { lvBack.current = false }, 300) }
+      return false
+    }
+    setLyricPart(to)
+    startClip(lvParts[to]!)
+    return true
+  }
+
+  // The leaving clip is dropped once its out-animation is over
+  useEffect(() => {
+    if (!lyricOut) return
+    const o = lyricOut
+    const t = setTimeout(() => setLyricOut(cur => (cur === o ? null : cur)), Math.max(0, (o.end - o.from) * 1000) + 200)
+    return () => clearTimeout(t)
+  }, [lyricOut])
+
+  // While one song video runs freely, the live slide follows the markers (Putar utuh, or ▶ after a hold)
+  const lvFollowRef = useRef(() => {})
+  lvFollowRef.current = () => {
+    if (!lvItem || !lv || lvClips || !lyricPlay?.playing || lyricPlay.stopAt != null) return
+    const i = slideAtTime(lv.markers, playTime(lyricPlay))
+    const s = lvPlay[i]
+    if (!s || s.id === liveSlideId) return
+    lvFollowed.current = s.id
+    setLiveSlideId(s.id)
+    if (activeItemId === lvItem.id) setActiveSlideId(s.id)
+  }
+  useEffect(() => {
+    if (!lvKey || lvClips || !lyricPlay?.playing || lyricPlay.stopAt != null) return
+    const t = setInterval(() => lvFollowRef.current(), 200)
+    return () => clearInterval(t)
+  }, [lvKey, lvClips, lyricPlay])
+
+  const lyricCmd = (cmd: 'toggle' | 'restart') => {
+    if (!lv) return
+    const now = Date.now()
+    if (cmd === 'restart') {
+      if (lvClips) {
+        if (lvClip) setLyricPlay({ url: lvClip.url, playing: true, base: 0, at: now, stopAt: lvClip.hold, end: lvClip.duration })
+        return
+      }
+      const seg = lv.mode === 'slide' ? segmentOf(lv.markers, Math.max(0, lvIndex)) : { base: lv.markers[Math.max(0, lvIndex)] ?? 0, stopAt: null }
+      setLyricPlay({ url: lv.url, playing: true, base: seg.base, at: now, stopAt: seg.stopAt })
+      return
+    }
+    setLyricPlay(prev => {
+      if (!prev) return lvClips ? null : { url: lv.url, playing: true, base: lv.markers[Math.max(0, lvIndex)] ?? 0, at: now, stopAt: null }
+      const t = playTime(prev, now)
+      const held = prev.stopAt != null && t >= prev.stopAt - 0.001
+      if (prev.playing && !held) return { ...prev, playing: false, base: t, at: now }
+      // ▶ after a pause: on to the same hold point. ▶ at a hold: run on (one video: through the next
+      // slides, the live slide follows the markers; a clip: its out-animation)
+      return { ...prev, playing: true, base: t, at: now, stopAt: held ? (prev.end ?? null) : prev.stopAt }
+    })
+  }
+
+  /** Attach / change / detach a song's lyric video: this item, every copy of the song, and the song in the library */
+  const setItemLyricVideo = (itemId: string, next: LyricVideo | null) => {
+    const item = items.find(i => i.id === itemId)
+    if (!item) return
+    const songId = !item.songZhId ? songIdOf(item) : undefined
+    setItems(prev => prev.map(i => (i.id === itemId || (songId != null && !i.songZhId && songIdOf(i) === songId))
+      ? { ...i, lyricVideo: next ?? undefined } : i))
+    if (songId == null) return
+    void fetch(`/api/songs/${songId}/`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lyricVideo: next }),
+    }).then(r => {
+      if (r.ok) window.dispatchEvent(new CustomEvent<SongLyricVideoSavedDetail>(SONG_LYRIC_VIDEO_SAVED, { detail: { songId, lyricVideo: next } }))
+    }).catch(() => {})
+  }
+
+  // Saved in Edit Lagu (Video Lirik per slide): every copy of the song in the service follows
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<SongLyricVideoSavedDetail>).detail
+      setItems(prev => {
+        let changed = false
+        const next = prev.map(i => {
+          if (i.songZhId || songIdOf(i) !== d.songId || i.lyricVideo === (d.lyricVideo ?? undefined)) return i
+          changed = true
+          return { ...i, lyricVideo: d.lyricVideo ?? undefined }
+        })
+        return changed ? next : prev
+      })
+    }
+    window.addEventListener(SONG_LYRIC_VIDEO_SAVED, on)
+    return () => window.removeEventListener(SONG_LYRIC_VIDEO_SAVED, on)
+  }, [])
+
+  const lyricShow: LyricShow | null = lvItem && !isClearText && (lyricPlay || lyricOut)
+    ? { play: lyricPlay, out: lyricOut, next: lvNextClip?.url ?? null } : null
+
   // ── Live state → output windows (/output?display=1|2) ──
   const out1 = appSettings.output.display1
   const out2 = appSettings.output.display2
   const outputState: OutputState = {
     blank: isBlank || !isLive,
-    slide: effectiveLiveSlide ? { text: effectiveLiveSlide.text, image: effectiveLiveSlide.image } : null,
+    // Video Lirik on air: the video carries the lyrics, the slide keeps only its background
+    slide: effectiveLiveSlide ? { text: lvHidesText ? '' : effectiveLiveSlide.text, image: effectiveLiveSlide.image } : null,
     imageFill: liveImageFill,
     itemType: quickSlide ? 'scripture' : (liveItem ?? activeItem).type,
     background: liveBackground,
@@ -300,6 +479,7 @@ export function UnifiedLayout() {
     clearBg: isClearBg,
     hardBlank: isBlank,
     timer: stageTimer?.showOnOutput ? stageTimer : null,
+    lyricVideo: lyricShow,
   }
   const outputJson    = JSON.stringify(outputState)
   const outputChannel = useRef<BroadcastChannel | null>(null)
@@ -381,6 +561,7 @@ ${name}` }],
 
   const handleNext = () => {
     if (show && activeItem.id === show.itemId) { showCmd('next'); return }
+    if (lyricStep(1)) return
     if (stepQuickVerse(1)) return
     setQuickSlide(null)
     const slides = activePlay
@@ -402,6 +583,7 @@ ${name}` }],
 
   const handlePrev = () => {
     if (show && activeItem.id === show.itemId) { showCmd('prev'); return }
+    if (lyricStep(-1)) return
     if (stepQuickVerse(-1)) return
     setQuickSlide(null)
     const slides = activePlay
@@ -721,6 +903,27 @@ ${name}` }],
 
   const songEditItem = songEditItemId ? items.find(i => i.id === songEditItemId) ?? null : null
 
+  // Text animation chosen in Edit Lagu: every copy of the song in the service follows (or one service-only song)
+  const applySongAnimation = (a: SongAnimation, match: (i: ServiceItem) => boolean) =>
+    setItems(prev => prev.map(i => {
+      if (i.type !== 'song' || !match(i)) return i
+      const textStyle = { ...i.textStyle }
+      if (a.all) textStyle.animation = a.all
+      else delete textStyle.animation
+      const groupAnimations = isDefaultSongAnimation(a) ? defaultGroupAnimations(appSettings) : (a.groups ?? {})
+      return { ...i, textStyle, groupAnimations }
+    }))
+  const applySongAnimationRef = useRef(applySongAnimation)
+  applySongAnimationRef.current = applySongAnimation
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<SongAnimationSavedDetail>).detail
+      applySongAnimationRef.current(d.animation, i => !i.songZhId && songIdOf(i) === d.songId)
+    }
+    window.addEventListener(SONG_ANIMATION_SAVED, on)
+    return () => window.removeEventListener(SONG_ANIMATION_SAVED, on)
+  }, [])
+
   const handleAddScripture = ({ title, subtitle, slides }: ScriptureAddPayload) => {
     const newId = `sc_${Date.now()}`
     const newItem: ServiceItem = {
@@ -741,9 +944,13 @@ ${name}` }],
     setActiveSlideId(newItem.slides[0]!.id)
   }
 
-  // App defaults (Settings ⚙) apply unless the song already has its own saved defaults
+  // App defaults (Settings ⚙) apply unless the song already has its own saved defaults.
+  // A saved song with no animation of its own still gets the Verse / Chorus / Bridge defaults.
   const handleAddSong = (raw: ServiceItem, hasSavedSettings = false) => {
-    const item = withUniqueSlideIds(hasSavedSettings ? raw : applyAppDefaults(raw, appSettings), items)
+    const base = !hasSavedSettings ? applyAppDefaults(raw, appSettings)
+      : raw.groupAnimations === undefined && raw.textStyle.animation === undefined
+        ? { ...raw, groupAnimations: defaultGroupAnimations(appSettings) } : raw
+    const item = withUniqueSlideIds(base, items)
     setItems(prev => [...prev, item])
     setActiveItemId(item.id)
     setActiveSlideId(firstSlideId(item))
@@ -1188,8 +1395,22 @@ ${name}` }],
             onDismissError={() => setShowError('')}
           />
         )}
+        {activeItem.type === 'song' && (activeItem.lyricVideo || lyricBarItemId === activeItem.id) && (
+          <LyricVideoBar
+            item={activeItem}
+            live={lvItem?.id === activeItem.id}
+            play={lvItem?.id === activeItem.id ? lyricPlay : null}
+            liveIndex={lvItem?.id === activeItem.id ? lvIndex : -1}
+            livePart={lyricPart}
+            onChange={next => setItemLyricVideo(activeItem.id, next)}
+            onCmd={lyricCmd}
+            onClose={() => setLyricBarItemId(null)}
+          />
+        )}
         <CenterPanel
           item={activeItem}
+          onLyricStep={lyricStep}
+          onLyricVideo={() => setLyricBarItemId(id => (id === activeItem.id ? null : activeItem.id))}
           activeSlideId={activeSlideId}
           liveSlideId={liveSlideId}
           isLive={isLive}
@@ -1256,7 +1477,8 @@ ${name}` }],
           keyLive={chromaColor(out1) != null && chromaApplies(out1.chromaFor, outputState.itemType)}
           subtitle={out1.subtitle}
           subtitleSize={out1.subtitleSize}
-          liveSlide={effectiveLiveSlide}
+          liveSlide={effectiveLiveSlide && lvHidesText ? { ...effectiveLiveSlide, text: '' } : effectiveLiveSlide}
+          lyricShow={lyricShow}
           isBlank={isBlank}
           isLive={isLive}
           onNext={handleNext}
@@ -1335,9 +1557,22 @@ ${name}` }],
             title: songEditItem.title,
             artist: songEditItem.subtitle,
             slides: songEditItem.slides.map(s => ({ label: s.label, lyrics: s.text })),
+            // what the operator sees now (the Center Panel may have changed it without saving to the song)
+            animation: songEditItem.textStyle.animation || songEditItem.groupAnimations
+              ? { all: songEditItem.textStyle.animation ?? null, groups: songEditItem.groupAnimations ?? {} }
+              : { all: null, groups: null },
+            lyricVideo: songEditItem.lyricVideo ?? null,
           }}
-          // Library songs reach every copy through SONG_EDITED; a service-only song changes just this item
-          onSaved={edited => { if (edited.id == null) applySongEdit(edited, songEditItem.id) }}
+          // Library songs reach every copy through SONG_EDITED / SONG_ANIMATION_SAVED; a service-only song changes just this item
+          onSaved={edited => {
+            if (edited.id != null) return
+            applySongEdit(edited, songEditItem.id)
+            if (edited.animation) applySongAnimation(edited.animation, i => i.id === songEditItem.id)
+            if (edited.lyricVideo !== undefined) {
+              const lv = edited.lyricVideo ?? undefined
+              setItems(prev => prev.map(i => (i.id === songEditItem.id ? { ...i, lyricVideo: lv } : i)))
+            }
+          }}
           onClose={() => setSongEditItemId(null)}
         />
       )}

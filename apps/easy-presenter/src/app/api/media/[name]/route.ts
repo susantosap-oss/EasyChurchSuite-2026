@@ -14,5 +14,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { name: st
   try { dropFontReport(file) } catch { /* no notes */ }
   // A PDF made from a PPTX: the presentation kept for Slide Show PowerPoint
   if (mediaKind(file) === 'pdf') dropShowFile(mediaDir(), file)
+  // A lyric clip: its hold-point notes
+  if (existsSync(`${path}.json`)) unlinkSync(`${path}.json`)
   return NextResponse.json({ success: true })
 }

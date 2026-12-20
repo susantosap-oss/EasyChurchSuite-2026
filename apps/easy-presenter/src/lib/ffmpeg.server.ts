@@ -1,6 +1,6 @@
 // Server-only: FFmpeg detection, video probing and background H.264 conversion for low-end playback PCs.
 import { execFile, spawn } from 'child_process'
-import { existsSync, renameSync, unlinkSync } from 'fs'
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { VideoLimits } from '@/components/settings/appSettings'
 
@@ -13,6 +13,8 @@ export interface VideoInfo {
   fps: number
   bitrateKbps: number   // stream bitrate, or container bitrate when the stream has none
   durationSec: number
+  /** Transparent video (ProRes 4444 / QuickTime Animation / PNG / VP9 alpha) — a Video Lirik */
+  alpha: boolean
 }
 
 export interface ConvertJob {
@@ -89,6 +91,7 @@ export async function probeVideo(ff: FfmpegInfo, file: string): Promise<VideoInf
     fps,
     bitrateKbps: sbr || cbr,
     durationSec: dur ? parseInt(dur[1]!, 10) * 3600 + parseInt(dur[2]!, 10) * 60 + parseFloat(dur[3]!) : 0,
+    alpha: /\b(yuva\w*|argb|rgba\w*|bgra|abgr|gbrap\w*|ya8|ya16\w*)\b/.test(stream) || /alpha_mode\s*:\s*1/.test(stderr),
   }
 }
 
@@ -135,6 +138,16 @@ function encoderArgs(enc: string, maxKbps: number): string[] {
 export interface ConvertOptions {
   /** Drop the audio track (looping backgrounds are always muted) */
   noAudio?: boolean
+  /** Keep transparency: WebM VP9 + alpha (the only transparent video Chromium plays), no audio */
+  alpha?: boolean
+}
+
+/** Transparent lyric video → WebM VP9 with alpha. Realtime preset: fast enough for church PCs */
+function alphaArgs(): string[] {
+  return [
+    '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '30',
+    '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-auto-alt-ref', '0', '-an',
+  ]
 }
 
 function transcode(
@@ -144,7 +157,15 @@ function transcode(
   const height  = Math.min(info.height || limits.maxHeight, limits.maxHeight)
   const filters = [`scale=-2:${height % 2 === 0 ? height : height - 1}`]
   if (info.fps > limits.maxFps + 0.5) filters.push(`fps=${limits.maxFps}`)
-  const args = [
+  const args = opts.alpha ? [
+    '-y', '-hide_banner', '-nostats', '-progress', 'pipe:1',
+    '-i', input,
+    '-map', '0:v:0',
+    // keep the alpha plane (yuva) through scaling
+    '-vf', [...filters, 'format=yuva420p'].join(','),
+    ...alphaArgs(),
+    '-f', 'webm', output,
+  ] : [
     '-y', '-hide_banner', '-nostats', '-progress', 'pipe:1',
     '-i', input,
     '-map', '0:v:0', ...(opts.noAudio ? [] : ['-map', '0:a:0?']),
@@ -184,18 +205,23 @@ export function enqueueConversion(
     const part  = join(dir, `${target}.part`)
     job.state = 'converting'
     try {
-      let enc = await pickEncoder(ff)
+      let enc = opts.alpha ? 'libvpx-vp9' : await pickEncoder(ff)
       job.encoder = enc
       try {
         await transcode(ff, input, part, info, limits, enc, p => { job.progress = p }, opts)
       } catch (err) {
-        if (enc === 'libx264') throw err
+        if (enc === 'libx264' || opts.alpha) throw err
         enc = 'libx264'                       // hardware encoder failed on this file → CPU
         job.encoder = enc
         job.progress = 0
         await transcode(ff, input, part, info, limits, enc, p => { job.progress = p }, opts)
       }
       renameSync(part, join(dir, target))
+      if (opts.alpha) {
+        // Lyric clip: where the lyric is fully shown (Per slide holds there until Next)
+        const clip = await analyzeClip(ff, join(dir, target)).catch(() => null)
+        if (clip) writeFileSync(join(dir, `${target}.json`), JSON.stringify(clip))
+      }
       if (!limits.keepOriginal && existsSync(input)) unlinkSync(input)
       job.state = 'done'
       job.progress = 1
@@ -206,6 +232,53 @@ export function enqueueConversion(
     }
   })
   return job
+}
+
+export interface ClipInfo {
+  duration: number
+  /** Time (s) of the last frame before the lyric starts to leave — Per slide holds here */
+  hold: number
+}
+
+/**
+ * How much of each frame is visible (mean alpha), small and fast. A lyric clip made in After Effects
+ * usually animates in, stays, and animates out: the hold point is the end of the "fully shown" stretch.
+ */
+export async function analyzeClip(ff: FfmpegInfo, file: string): Promise<ClipInfo | null> {
+  const { stderr } = await run(ff.path, [
+    '-hide_banner', '-c:v', 'libvpx-vp9', '-i', file,
+    '-vf', 'alphaextract,scale=160:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG',
+    '-f', 'null', '-',
+  ], 120_000)
+  const frames: { t: number; a: number }[] = []
+  let t = 0
+  for (const line of stderr.split('\n')) {
+    const pt = line.match(/pts_time:([\d.]+)/)
+    if (pt) t = parseFloat(pt[1]!)
+    const av = line.match(/YAVG=([\d.]+)/)
+    if (av) frames.push({ t, a: parseFloat(av[1]!) })
+  }
+  if (!frames.length) return null
+  const fps = frames.length > 1 ? (frames.length - 1) / Math.max(0.001, frames.at(-1)!.t - frames[0]!.t) : 30
+  const duration = frames.at(-1)!.t + 1 / fps
+  const hi = Math.max(...frames.map(f => f.a))
+  const last = frames.length - 1
+  // A clip can hold several phrases timed to the music; it is held where it ends, unless it ends with an
+  // out-animation (fades / dissolves away): then on the last full picture before that.
+  const tail = frames.filter(f => f.t >= frames[last]!.t - 2)
+  const tailMax = Math.max(...tail.map(f => f.a))
+  if (hi < 0.5 || frames[last]!.a >= tailMax * 0.9) return { duration, hold: frames[last]!.t }
+  const tol = hi * 0.01
+  let p = last
+  while (p > 0 && frames[p - 1]!.a >= frames[p]!.a - tol) p--      // back through the out-animation to its peak
+  let j = p
+  while (j + 1 < frames.length && frames[j + 1]!.a >= frames[p]!.a - tol) j++   // end of that full picture
+  return { duration, hold: frames[j]!.t }
+}
+
+/** Saved next to a converted lyric clip */
+export function clipInfoOf(dir: string, file: string): ClipInfo | null {
+  try { return JSON.parse(readFileSync(join(dir, `${file}.json`), 'utf8')) as ClipInfo } catch { return null }
 }
 
 /** Resolves once every queued conversion (including the one just queued) has finished */

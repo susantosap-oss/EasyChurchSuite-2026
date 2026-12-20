@@ -351,9 +351,13 @@ export function applyAppDefaults(item: ServiceItem, s: AppSettings): ServiceItem
     return {
       ...item,
       background: { ...s.display1.songBackground },
-      // a Mandarin song keeps its 汉字 / pinyin / Indonesia layout
-      textStyle: item.textStyle.mandarin ? { ...defaultTextStyle(s), mandarin: item.textStyle.mandarin } : defaultTextStyle(s),
-      groupAnimations: defaultGroupAnimations(s),
+      // a Mandarin song keeps its 汉字 / pinyin / Indonesia layout; an animation chosen for the song (Edit Lagu) stays
+      textStyle: {
+        ...defaultTextStyle(s),
+        ...(item.textStyle.mandarin ? { mandarin: item.textStyle.mandarin } : {}),
+        ...(item.textStyle.animation ? { animation: item.textStyle.animation } : {}),
+      },
+      groupAnimations: item.groupAnimations ?? defaultGroupAnimations(s),
     }
   }
   if (item.type === 'scripture') {
@@ -421,6 +425,9 @@ export const ANIMATION_PRESETS: { name: string; anim: TextAnimation | null }[] =
   { name: 'Neon Night',   anim: { ...DEFAULT_TEXT_ANIMATION, enter: 'fade', loop: 'neon', unit: 'slide', duration: 500, loopSpeed: 4, glowColor: '#e879f9' } },
   { name: 'Karaoke Pop',  anim: { ...DEFAULT_TEXT_ANIMATION, enter: 'pop', unit: 'char', duration: 400, stagger: 25 } },
   { name: 'Pulse',        anim: { ...DEFAULT_TEXT_ANIMATION, enter: 'fade', loop: 'pulse', unit: 'slide', duration: 500, loopSpeed: 2 } },
+  { name: 'Shatter',      anim: { ...DEFAULT_TEXT_ANIMATION, enter: 'shatter', unit: 'char', duration: 700, stagger: 12 } },
+  { name: 'Glitch',       anim: { ...DEFAULT_TEXT_ANIMATION, enter: 'glitch', unit: 'slide', duration: 700 } },
+  { name: 'Dissolve',     anim: { ...DEFAULT_TEXT_ANIMATION, enter: 'dissolve', unit: 'char', duration: 800, stagger: 12 } },
 ]
 
 export function presetNameOf(anim: TextAnimation | null): string {

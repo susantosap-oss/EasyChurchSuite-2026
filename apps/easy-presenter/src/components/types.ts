@@ -53,7 +53,7 @@ export const DEFAULT_MANDARIN_LINES: MandarinLines = {
 
 export type TextEnterEffect =
   | 'none' | 'fade' | 'zoom-in' | 'zoom-out' | 'slide-up' | 'slide-down'
-  | 'blur' | 'bounce' | 'pop' | 'flip' | 'type'
+  | 'blur' | 'bounce' | 'pop' | 'flip' | 'type' | 'shatter' | 'glitch' | 'dissolve'
 export type TextLoopEffect = 'none' | 'pulse' | 'glow' | 'neon' | 'float' | 'bounce' | 'breathe'
 export type TextAnimUnit = 'slide' | 'line' | 'word' | 'char'
 
@@ -162,6 +162,8 @@ export interface ServiceItem {
   arrangementId?: string
   /** Songs: the song's ★ default arrangement (kept so the editor does not lose it) */
   defaultArrangementId?: string
+  /** Songs: transparent lyric video shown instead of the ECS text (see lib/lyricVideo.ts) */
+  lyricVideo?: import('@/lib/lyricVideo').LyricVideo
 }
 
 /** A named order of a song's groups, e.g. ["Verse 1","Chorus","Verse 2","Chorus","Bridge","Chorus"] */
@@ -228,6 +230,10 @@ export interface SongSettings {
   background: SlideBackground
   textStyle: TextStyle
   groupAnimations?: Record<string, TextAnimation>
+  /** "Semua bagian" animation from Edit Lagu — also set when the song has no saved textStyle */
+  animation?: TextAnimation
+  /** Video Lirik attached to the song */
+  lyricVideo?: import('@/lib/lyricVideo').LyricVideo
   bgPlaylist?: BgEntry[]
   activeBgId?: string
   /** Kept by the server when presenter settings are saved — written only through { arrangements } */
@@ -253,6 +259,7 @@ export function songSettingsOf(item: ServiceItem): SongSettings {
     groupAnimations: item.groupAnimations,
     bgPlaylist: item.bgPlaylist,
     activeBgId: item.activeBgId,
+    lyricVideo: item.lyricVideo,
   })
 }
 

@@ -9,6 +9,7 @@ type SongEdit = { title?: string; artist?: string; slides?: Array<{ label: strin
 /**
  * { settings: SongSettings } → save presenter defaults for a song (its arrangements are kept);
  * { arrangements: { list, defaultId } } → save the song's arrangements only;
+ * { animation: { all, groups } } → save the song's text animation only (Edit Lagu);
  * { title, artist, slides }  → replace the song's title, artist and all its slides (Edit Lagu)
  */
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
@@ -21,7 +22,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (Array.isArray(body.slides)) return editSong(db, id, body)
 
     // Older callers sent { settings: null } to clear — still means "no presenter defaults"
-    const ok = writeSongSettings(db, 'songs', id, 'settings' in body || 'arrangements' in body ? body : { settings: null })
+    const ok = writeSongSettings(db, 'songs', id, 'settings' in body || 'arrangements' in body || 'animation' in body || 'lyricVideo' in body ? body : { settings: null })
     if (ok === false) return NextResponse.json({ error: 'Song not found' }, { status: 404 })
 
     return NextResponse.json({ success: true })

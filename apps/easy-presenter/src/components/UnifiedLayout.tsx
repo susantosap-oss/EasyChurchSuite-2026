@@ -14,7 +14,7 @@ import { RightPanel } from './right/RightPanel'
 import { SlideEditModal } from './center/SlideEditModal'
 import { useBgLibrary } from './center/BackgroundPanels'
 import { useAppSettings } from './settings/useAppSettings'
-import { applyAppDefaults, applySettingsChange, defaultTextStyle, defaultGroupAnimations, chromaColor, chromaApplies, propsShownOn, type AppSettings } from './settings/appSettings'
+import { applyAppDefaults, applySettingsChange, defaultTextStyle, defaultGroupAnimations, chromaColor, chromaApplies, propsShownOn, bumperSource, type AppSettings } from './settings/appSettings'
 import { SettingsModal } from './settings/SettingsModal'
 import { switchWall } from '@/lib/matrix'
 import { openOutputChannel, type OutputMessage, type OutputState, type RunningText } from '@/lib/outputBus'
@@ -452,6 +452,11 @@ export function UnifiedLayout() {
     ? { play: lyricPlay, out: lyricOut, next: lvNextClip?.url ?? null } : null
 
   // ── Live state → output windows (/output?display=1|2) ──
+  // Bumper: until something goes live (ECS just opened / live stopped); Blank hides it
+  const bumperSrc = bumperSource(appSettings.bumper)
+  const bumperNow = !isLive && !isBlank && bumperSrc
+    ? { ...bumperSrc, display1: appSettings.bumper.display1, display2: appSettings.bumper.display2 }
+    : null
   const out1 = appSettings.output.display1
   const out2 = appSettings.output.display2
   const outputState: OutputState = {
@@ -480,6 +485,7 @@ export function UnifiedLayout() {
     hardBlank: isBlank,
     timer: stageTimer?.showOnOutput ? stageTimer : null,
     lyricVideo: lyricShow,
+    bumper: bumperNow,
   }
   const outputJson    = JSON.stringify(outputState)
   const outputChannel = useRef<BroadcastChannel | null>(null)
@@ -1479,6 +1485,7 @@ ${name}` }],
           subtitleSize={out1.subtitleSize}
           liveSlide={effectiveLiveSlide && lvHidesText ? { ...effectiveLiveSlide, text: '' } : effectiveLiveSlide}
           lyricShow={lyricShow}
+          bumper={bumperNow?.display1 ? bumperNow : null}
           isBlank={isBlank}
           isLive={isLive}
           onNext={handleNext}

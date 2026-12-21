@@ -52,6 +52,8 @@ interface Props {
   stageActive: boolean
   /** Video Lirik on air (shown in the output preview) */
   lyricShow?: import('@/lib/lyricVideo').LyricShow | null
+  /** Bumper on Display 1 while nothing is live */
+  bumper?: { url: string; kind: 'image' | 'video' } | null
 }
 
 export function RightPanel(props: Props) {

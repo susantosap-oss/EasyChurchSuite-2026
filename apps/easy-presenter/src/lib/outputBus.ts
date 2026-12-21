@@ -64,6 +64,8 @@ export interface OutputState {
   timer: StageTimer | null
   /** Video Lirik on air: the transparent video replaces the slide text (null = normal text) */
   lyricVideo?: LyricShow | null
+  /** Bumper while nothing is live and Blank is off (null = none / something is live) */
+  bumper?: { url: string; kind: 'image' | 'video'; display1: boolean; display2: boolean } | null
 }
 
 export interface ChromaKeyState { color: string | null; for: ChromaTarget; subtitle: boolean; subtitleSize: number }

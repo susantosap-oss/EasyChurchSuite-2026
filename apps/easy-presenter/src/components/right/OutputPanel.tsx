@@ -8,6 +8,7 @@ import type { LyricShow } from '@/lib/lyricVideo'
 import { RunningTextOverlay, tickerHeight } from '../shared/RunningTextOverlay'
 import { runningTextOn, type RunningText } from '@/lib/outputBus'
 import { PropsLayer } from '../shared/PropsLayer'
+import { BumperLayer } from '../shared/BumperLayer'
 import type { PropDef } from '@/lib/props'
 
 /** Inner width of the 16:9 preview (300px panel − padding − border) */
@@ -35,6 +36,8 @@ interface Props {
   onPrev: () => void
   onBlank: () => void
   onGoLive: () => void
+  /** Bumper on Display 1 while nothing is live */
+  bumper?: { url: string; kind: 'image' | 'video' } | null
   /** Props Display 1 shows (empty when none are on or Display 1 does not show props) */
   previewProps: PropDef[]
   /** Clear Background is on */
@@ -46,7 +49,7 @@ interface Props {
 export function OutputPanel({
   liveSlide, isBlank, isLive, background, imageFill, textStyle,
   liveMediaUrl, liveMediaType, runningText, chromaKey, keyLive, subtitle, subtitleSize, mediaControl, onMediaStatus,
-  onNext, onPrev, onBlank, onGoLive, previewProps, clearBg, lyricShow,
+  onNext, onPrev, onBlank, onGoLive, previewProps, clearBg, lyricShow, bumper,
 }: Props) {
   const showMedia = isLive && !isBlank && liveMediaUrl && liveMediaType
   const idleColor = chromaKey ?? '#000'
@@ -71,7 +74,9 @@ export function OutputPanel({
           }}
         >
           <div className="absolute inset-0 overflow-hidden">
-            {isBlank ? (
+            {bumper && !isLive && !isBlank ? (
+              <BumperLayer url={bumper.url} kind={bumper.kind} />
+            ) : isBlank ? (
               <div className="w-full h-full flex items-center justify-center" style={{ background: idleColor }}>
                 <span className="text-xs" style={{ color: '#374151' }}>BLANK</span>
               </div>

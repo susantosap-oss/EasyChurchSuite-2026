@@ -7,6 +7,7 @@ import { RunningTextOverlay, tickerHeight } from '@/components/shared/RunningTex
 import { PropsLayer } from '@/components/shared/PropsLayer'
 import { OutputTimer } from '@/components/shared/OutputTimer'
 import { LyricShowLayers } from '@/components/shared/LyricVideoLayer'
+import { BumperLayer } from '@/components/shared/BumperLayer'
 import { openOutputChannel, runningTextOn, type OutputMessage, type OutputState } from '@/lib/outputBus'
 import { setLowSpec } from '@/lib/perfMode'
 import type { SlideBackground, TextStyle } from '@/components/types'
@@ -116,6 +117,9 @@ export default function OutputPage() {
             />
           ) : null
         )}
+
+        {/* Bumper while nothing is live (ECS just opened) — under props / running text */}
+        {state?.bumper && state.bumper[`display${display}`] && <BumperLayer url={state.bumper.url} kind={state.bumper.kind} />}
 
         {/* Video Lirik over the background (text of the slide is empty while it runs) */}
         {state && !state.blank && !state.media && state.lyricVideo && <LyricShowLayers show={state.lyricVideo} />}

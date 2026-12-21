@@ -6,12 +6,13 @@ import { FontPickerModal } from '../shared/FontPickerModal'
 import { PresentationFonts } from './PresentationFonts'
 import { PointerTab } from './PointerTab'
 import { SpecTab } from './SpecTab'
-import type { BgLibrary } from '../center/BackgroundPanels'
+import { uploadBackgroundFile, type BgLibrary } from '../center/BackgroundPanels'
+import { BumperLayer } from '../shared/BumperLayer'
 import type { SlideBackground } from '../types'
 import type { SceneRef } from '../left/SaveSceneModal'
 import {
   ANIMATION_PRESETS, presetNameOf, textSettingsToStyle, defaultTextStyle,
-  MATRIX_TEMPLATES, matrixCommands, type PropsOutput, describeRoutes, SOLID_PRESETS, hexToRgb, rgbToHex,
+  MATRIX_TEMPLATES, matrixCommands, bumperSource, type PropsOutput, describeRoutes, SOLID_PRESETS, hexToRgb, rgbToHex,
   type AppSettings, type MatrixSettings, type MatrixRoute, type DisplaySettings, type DisplayTextSettings, type TextPosition,
 } from './appSettings'
 import { DEFAULT_TEXT_STYLE, IMAGE_FILL_LABEL } from '../types'
@@ -692,6 +693,8 @@ function OutputTab({ draft, setDraft }: { draft: AppSettings; setDraft: React.Di
         )}
       </Section>
 
+      <BumperSection draft={draft} setDraft={setDraft} />
+
       <Section title="NDI Output" note="Belum tersedia — butuh integrasi NDI SDK (native addon). Struktur setting sudah disiapkan.">
         <Toggle on={false} onChange={() => {}} label="Kirim Display 1 sebagai sumber NDI" disabled />
         <p className="text-[11px]" style={{ color: C.muted }}>
@@ -700,6 +703,63 @@ function OutputTab({ draft, setDraft }: { draft: AppSettings; setDraft: React.Di
         </p>
       </Section>
     </>
+  )
+}
+
+/** Bumper: picture / looping video on the outputs while nothing is live (ECS just opened, live stopped) */
+function BumperSection({ draft, setDraft }: { draft: AppSettings; setDraft: React.Dispatch<React.SetStateAction<AppSettings>> }) {
+  const b = draft.bumper
+  const [busy, setBusy] = useState(false)
+  const [err, setErr]   = useState('')
+  const set = (patch: Partial<AppSettings['bumper']>) => setDraft(d => ({ ...d, bumper: { ...d.bumper, ...patch } }))
+  const src = bumperSource(b)
+  const pick = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true); setErr('')
+    try {
+      const up = await uploadBackgroundFile(file)
+      if (!up.persisted) throw new Error('upload gagal')
+      set({ source: 'file', media: { url: up.url, kind: up.kind, name: up.name } })
+    } catch (e) {
+      setErr(`Gagal import: ${e instanceof Error ? e.message : 'upload gagal'}`)
+    } finally { setBusy(false) }
+  }
+  return (
+    <Section title="Bumper"
+      note="Tampil di output selama belum ada yang Live — mis. saat ECS baru dibuka. Hilang saat Go Live; tombol Blank juga menyembunyikannya.">
+      <Seg value={b.source} onChange={v => set({ source: v })}
+        options={[{ id: 'none', label: 'Tidak ada (hitam)' }, { id: 'file', label: 'Gambar / video' }, { id: 'wallpaper', label: 'Wallpaper Windows' }]} />
+      <div className="flex items-center gap-3">
+        <div className="relative rounded-lg overflow-hidden flex-shrink-0" style={{ width: 160, height: 90, background: '#000', border: `1px solid ${C.border}` }}>
+          {src
+            ? <BumperLayer key={src.url} url={src.url} kind={src.kind} />
+            : <span className="absolute inset-0 flex items-center justify-center text-[10px]" style={{ color: C.dim }}>Hitam</span>}
+        </div>
+        {b.source === 'wallpaper' && (
+          <p className="text-[10px]" style={{ color: C.dim }}>
+            Wallpaper desktop PC ini (Personalize → Background). Ganti wallpaper di Windows → bumper ikut berubah saat ECS dibuka lagi.
+            Kalau Windows memakai warna polos / Spotlight, output tetap hitam.
+          </p>
+        )}
+        {b.source === 'file' && <div className="space-y-1.5 min-w-0">
+          {b.media && <p className="text-[11px] truncate" style={{ color: '#e2e8f0' }} title={b.media.name}>{b.media.kind === 'video' ? '🎞' : '🖼'} {b.media.name}</p>}
+          <div className="flex gap-2">
+            <label className="px-3 py-1.5 rounded-lg text-[12px] cursor-pointer" style={{ background: '#1d4ed8', color: '#fff', opacity: busy ? 0.6 : 1 }}>
+              {busy ? 'Mengimpor…' : b.media ? 'Ganti…' : '+ Import gambar / video'}
+              <input type="file" accept="image/*,video/*,.mov,.mkv" className="hidden" disabled={busy}
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f) }} />
+            </label>
+            {b.media && (
+              <button onClick={() => set({ media: null })} className="px-3 py-1.5 rounded-lg text-[12px]"
+                style={{ background: '#1e2535', color: '#fca5a5', border: `1px solid ${C.border}` }}>Hapus</button>
+            )}
+          </div>
+          {err && <p className="text-[10px]" style={{ color: '#fca5a5' }}>{err}</p>}
+        </div>}
+      </div>
+      <Toggle on={b.display1} onChange={v => set({ display1: v })} label="Tampil di Display 1" />
+      <Toggle on={b.display2} onChange={v => set({ display2: v })} label="Tampil di Display 2" />
+    </Section>
   )
 }
 

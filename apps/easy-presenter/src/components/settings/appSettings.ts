@@ -210,6 +210,20 @@ export interface AppSettings {
   props: PropsSettings
   /** Presentation pointer / clicker buttons → next / prev / blank */
   pointer: PointerSettings
+  /** Bumper: picture / looping video on the outputs while nothing is live (e.g. when ECS opens) */
+  bumper: BumperSettings
+}
+
+export interface BumperMedia { url: string; kind: 'image' | 'video'; name: string }
+export type BumperSource = 'none' | 'file' | 'wallpaper'
+/** Served picture of the PC's Windows desktop wallpaper */
+export const WALLPAPER_URL = '/api/bumper/wallpaper/'
+export interface BumperSettings {
+  /** none = black; file = imported picture / video (media); wallpaper = the Windows desktop wallpaper of this PC */
+  source: BumperSource
+  media: BumperMedia | null
+  display1: boolean
+  display2: boolean
 }
 
 export type PropsOutput = 'display1' | 'display2' | 'stage' | 'browser'
@@ -278,6 +292,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   props: { on: { display1: true, display2: true, stage: false, browser: false } },
   pointer: { ...DEFAULT_POINTER },
+  bumper: { source: 'none', media: null, display1: true, display2: false },
 }
 
 const OLD_DEFAULT_FONT = 'Inter, sans-serif'
@@ -313,6 +328,7 @@ export function normalizeSettings(raw: Partial<AppSettings> | null | undefined):
     wall: { ...d.wall, ...r.wall, matrix: { ...d.wall.matrix, ...r.wall?.matrix } },
     props: { ...d.props, ...r.props, on: { ...d.props.on, ...r.props?.on } },
     pointer: { ...d.pointer, ...r.pointer },
+    bumper: { ...d.bumper, ...r.bumper, source: r.bumper?.source ?? (r.bumper?.media ? 'file' : 'none') },
   }
 }
 
@@ -433,4 +449,11 @@ export const ANIMATION_PRESETS: { name: string; anim: TextAnimation | null }[] =
 export function presetNameOf(anim: TextAnimation | null): string {
   if (!anim) return 'Tidak ada'
   return ANIMATION_PRESETS.find(p => p.anim && JSON.stringify(p.anim) === JSON.stringify(anim))?.name ?? 'Kustom'
+}
+
+/** What the bumper shows (null = nothing, outputs stay black) */
+export function bumperSource(b: BumperSettings): { url: string; kind: 'image' | 'video' } | null {
+  if (b.source === 'wallpaper') return { url: WALLPAPER_URL, kind: 'image' }
+  if (b.source === 'file' && b.media) return { url: b.media.url, kind: b.media.kind }
+  return null
 }

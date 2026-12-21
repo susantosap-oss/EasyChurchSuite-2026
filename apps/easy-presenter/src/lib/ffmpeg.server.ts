@@ -147,6 +147,9 @@ function alphaArgs(): string[] {
   return [
     '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '30',
     '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-auto-alt-ref', '0', '-an',
+    // keyframe every 1 s (libvpx default ~4 s): a jump / Next decodes ≤ 30 frames, not ~128;
+    // tile columns let the player decode with several threads
+    '-g', '30', '-tile-columns', '2',
   ]
 }
 
@@ -208,7 +211,7 @@ export function enqueueConversion(
       let enc = opts.alpha ? 'libvpx-vp9' : await pickEncoder(ff)
       job.encoder = enc
       try {
-        await transcode(ff, input, part, info, limits, enc, p => { job.progress = p }, opts)
+        await transcode(ff, input, part, info, limits, enc, p => { job.progress = opts.alpha ? p * 0.6 : p }, opts)
       } catch (err) {
         if (enc === 'libx264' || opts.alpha) throw err
         enc = 'libx264'                       // hardware encoder failed on this file → CPU
@@ -221,11 +224,173 @@ export function enqueueConversion(
         // Lyric clip: where the lyric is fully shown (Per slide holds there until Next)
         const clip = await analyzeClip(ff, join(dir, target)).catch(() => null)
         if (clip) writeFileSync(join(dir, `${target}.json`), JSON.stringify(clip))
+        // ...and the stream the output player shows (from the original: best quality). On failure the
+        // output falls back to the .alpha.webm, and a later media listing retries from the webm.
+        job.progress = 0.6
+        await makeStack(ff, dir, input, target, info, limits, p => { job.progress = 0.6 + p * 0.4 }).catch(() => {})
       }
       if (!limits.keepOriginal && existsSync(input)) unlinkSync(input)
       job.state = 'done'
       job.progress = 1
     } catch (err) {
+      if (existsSync(part)) unlinkSync(part)
+      job.state = 'error'
+      job.error = err instanceof Error ? err.message : String(err)
+    }
+  })
+  return job
+}
+
+
+// ── Video Lirik for the output player: "stacked alpha" H.264 ──
+// Colour on top, alpha below (as luma) in one H.264 frame: the GPU decodes it (VP9 + alpha is always decoded on
+// the CPU), and the output player (WebCodecs + WebGL) shows exactly one frame per 2 screen refreshes.
+// Raw Annex-B stream with access-unit delimiters, no B-frames, keyframe every second — the player splits it into
+// frames itself (no MP4 demuxer needed). Saved next to the .alpha.webm (which the editor previews keep using).
+
+export interface StackInfo {
+  fps: number; frames: number; width: number; height: number
+  /** Byte offset where each frame (access unit) starts, and which are key frames — so players need not scan */
+  offsets?: number[]
+  keys?: number[]
+}
+
+/** Access units of an Annex-B stream (they start with an AUD, NAL type 9); key = holds an IDR slice (NAL 5) */
+export function indexAccessUnits(d: Buffer): { offsets: number[]; keys: number[] } {
+  const offsets: number[] = []
+  for (let i = 0; i + 4 < d.length; i++) {
+    if (d[i] !== 0 || d[i + 1] !== 0) continue
+    if (d[i + 2] === 1 && (d[i + 3]! & 31) === 9) { offsets.push(i); i += 3 }
+    else if (d[i + 2] === 0 && d[i + 3] === 1 && (d[i + 4]! & 31) === 9) { offsets.push(i); i += 4 }
+  }
+  const keys: number[] = []
+  offsets.forEach((s, k) => {
+    const end = offsets[k + 1] ?? d.length
+    for (let i = s; i + 3 < end; i++) {
+      if (d[i] === 0 && d[i + 1] === 0 && d[i + 2] === 1) {
+        const t = d[i + 3]! & 31
+        if (t === 5) { keys.push(k); break }
+        if (t === 1) break
+        i += 2
+      }
+    }
+  })
+  return { offsets, keys }
+}
+
+export const stackFile = (file: string) => `${file}.stack.h264`
+export const stackInfoFile = (file: string) => `${file}.stack.json`
+
+export function stackInfoOf(dir: string, file: string): StackInfo | null {
+  try {
+    if (!existsSync(join(dir, stackFile(file)))) return null
+    return JSON.parse(readFileSync(join(dir, stackInfoFile(file)), 'utf8')) as StackInfo
+  } catch { return null }
+}
+
+function stackEncoderArgs(enc: string): string[] {
+  const rate = ['-maxrate', '16000k', '-bufsize', '32000k']
+  switch (enc) {
+    case 'h264_nvenc': return ['-c:v', enc, '-preset', 'p4', '-rc', 'vbr', '-cq', '21', '-b:v', '0', ...rate, '-pix_fmt', 'yuv420p']
+    case 'h264_qsv':   return ['-c:v', enc, '-preset', 'faster', '-global_quality', '21', ...rate, '-pix_fmt', 'nv12']
+    case 'h264_amf':   return ['-c:v', enc, '-quality', 'balanced', '-rc', 'vbr_peak', '-b:v', '12000k', ...rate, '-pix_fmt', 'yuv420p']
+    default:           return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', ...rate, '-pix_fmt', 'yuv420p', '-profile:v', 'high']
+  }
+}
+
+/** input: the original transparent video, or an .alpha.webm (decoded with libvpx to keep its alpha) */
+function transcodeStack(
+  ff: FfmpegInfo, input: string, output: string, info: VideoInfo, limits: VideoLimits, enc: string,
+  onProgress: (p: number) => void,
+): Promise<number> {
+  const height = Math.min(info.height || limits.maxHeight, limits.maxHeight)
+  const h = height % 2 === 0 ? height : height - 1
+  const fps = info.fps > limits.maxFps + 0.5 ? `,fps=${limits.maxFps}` : ''
+  const args = [
+    '-y', '-hide_banner', '-nostats', '-progress', 'pipe:1',
+    ...(/\.webm$/i.test(input) ? ['-c:v', 'libvpx-vp9'] : []),
+    '-i', input,
+    // alpha → luma of the lower half (FFmpeg maps 0–255 to video range 16–235, as the decoder expects)
+    '-filter_complex', `[0:v:0]scale=-2:${h}${fps},format=yuva444p,split[c][a];[a]alphaextract[al];[c]format=yuv444p[cc];[cc][al]vstack[out]`,
+    '-map', '[out]', '-an',
+    ...stackEncoderArgs(enc),
+    '-bf', '0', '-g', '30',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+    '-bsf:v', 'h264_metadata=aud=insert',
+    '-f', 'h264', output,
+  ]
+  return new Promise((resolve, reject) => {
+    const p = spawn(ff.path, args, { windowsHide: true })
+    let tail = '', frames = 0
+    p.stdout.on('data', (d: Buffer) => {
+      const txt = d.toString()
+      const f = txt.match(/frame=(\d+)/g)?.pop()
+      if (f) frames = parseInt(f.split('=')[1]!, 10)
+      const m = txt.match(/out_time_us=(\d+)/g)?.pop()
+      if (m && info.durationSec > 0) onProgress(Math.min(0.99, parseInt(m.split('=')[1]!, 10) / 1e6 / info.durationSec))
+    })
+    p.stderr.on('data', (d: Buffer) => { tail = (tail + d.toString()).slice(-2000) })
+    p.on('error', reject)
+    p.on('close', code => (code === 0 ? resolve(frames) : reject(new Error(tail.split('\n').filter(Boolean).pop() ?? `ffmpeg exit ${code}`))))
+  })
+}
+
+/** Make the stacked stream of a lyric clip (hardware encoder when it works, else CPU) */
+async function makeStack(ff: FfmpegInfo, dir: string, input: string, webm: string, info: VideoInfo, limits: VideoLimits,
+  onProgress: (p: number) => void): Promise<void> {
+  const out  = join(dir, stackFile(webm))
+  const part = `${out}.part`
+  let enc = await pickEncoder(ff)
+  let frames: number
+  try {
+    frames = await transcodeStack(ff, input, part, info, limits, enc, onProgress)
+  } catch (err) {
+    if (enc === 'libx264') throw err
+    enc = 'libx264'
+    frames = await transcodeStack(ff, input, part, info, limits, enc, onProgress)
+  }
+  renameSync(part, out)
+  const height = Math.min(info.height || limits.maxHeight, limits.maxHeight)
+  const h = height % 2 === 0 ? height : height - 1
+  const w = Math.round((info.width || 1920) * h / (info.height || h) / 2) * 2
+  const { offsets, keys } = indexAccessUnits(readFileSync(out))
+  const st: StackInfo = { fps: info.fps > limits.maxFps + 0.5 ? limits.maxFps : (info.fps || 30), frames: offsets.length || frames, width: w, height: h, offsets, keys }
+  writeFileSync(join(dir, stackInfoFile(webm)), JSON.stringify(st))
+}
+
+/** A stacked stream made before the frame index existed: add it (a quick scan) */
+export function ensureStackIndex(dir: string, webm: string): void {
+  const st = stackInfoOf(dir, webm)
+  if (!st || st.offsets?.length) return
+  try {
+    const { offsets, keys } = indexAccessUnits(readFileSync(join(dir, stackFile(webm))))
+    writeFileSync(join(dir, stackInfoFile(webm)), JSON.stringify({ ...st, frames: offsets.length, offsets, keys }))
+  } catch { /* leave it: the player scans instead */ }
+}
+
+/**
+ * A lyric clip converted before the stacked format existed: make it from the .alpha.webm, in the background,
+ * one at a time with the other conversions. Returns the job (null = nothing to do / no FFmpeg).
+ */
+export function enqueueStack(ff: FfmpegInfo, dir: string, webm: string, limits: VideoLimits): ConvertJob | null {
+  const key = `stack:${webm}`
+  const known = jobs.get(key)
+  if (known && known.state !== 'error') return known
+  if (existsSync(join(dir, stackFile(webm)))) return null
+  const job: ConvertJob = { file: key, target: stackFile(webm), state: 'queued', progress: 0, reasons: ['Video Lirik → format output halus'] }
+  jobs.set(key, job)
+  g.__ecQueue = (g.__ecQueue ?? Promise.resolve()).then(async () => {
+    // made meanwhile (an upload's own job writes it right after its webm)
+    if (existsSync(join(dir, stackFile(webm)))) { jobs.delete(key); return }
+    job.state = 'converting'
+    try {
+      const input = join(dir, webm)
+      const info = await probeVideo(ff, input)
+      if (!info) throw new Error('Video tidak terbaca')
+      await makeStack(ff, dir, input, webm, info, limits, p => { job.progress = p })
+      job.state = 'done'; job.progress = 1
+    } catch (err) {
+      const part = join(dir, `${stackFile(webm)}.part`)
       if (existsSync(part)) unlinkSync(part)
       job.state = 'error'
       job.error = err instanceof Error ? err.message : String(err)

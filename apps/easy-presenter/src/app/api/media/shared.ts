@@ -16,6 +16,8 @@ export const MEDIA_LIB_MIME: Record<string, string> = {
   '.ppt': 'application/vnd.ms-powerpoint',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   // Songs: played as background music on the operator PC (not shown on the output)
+  // Video Lirik stacked stream (output player reads it with fetch; never listed — mediaKind ignores it)
+  '.h264': 'application/octet-stream', '.json': 'application/json',
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg',
 }
 

@@ -18,7 +18,8 @@ export function serveFile(req: NextRequest, path: string, mimeMap: Record<string
   const headers: Record<string, string> = {
     'Content-Type': mime,
     'Accept-Ranges': 'bytes',
-    'Cache-Control': 'public, max-age=31536000, immutable',
+    // sidecar notes (.json) can be rewritten (e.g. a frame index added later); media files never change
+    'Cache-Control': extname(path).toLowerCase() === '.json' ? 'no-cache' : 'public, max-age=31536000, immutable',
   }
 
   const m = range?.match(/bytes=(\d*)-(\d*)/)

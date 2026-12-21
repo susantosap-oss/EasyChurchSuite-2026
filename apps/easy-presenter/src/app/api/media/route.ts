@@ -4,7 +4,7 @@ import { join, basename, extname } from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { mediaDir, mediaKind, mediaFileUrl, displayName, isPlayable } from './shared'
-import { resolveFfmpeg, probeVideo, conversionReasons, enqueueConversion, jobFor, clipInfoOf } from '@/lib/ffmpeg.server'
+import { resolveFfmpeg, probeVideo, conversionReasons, enqueueConversion, jobFor, clipInfoOf, stackInfoOf, stackFile, enqueueStack, ensureStackIndex } from '@/lib/ffmpeg.server'
 import { getServerSettings } from '@/lib/settings.server'
 import { enqueueOfficeConversion } from '@/lib/office.server'
 import { fontReports, type FontReport } from '@/lib/pptFonts.server'
@@ -15,6 +15,11 @@ const describe = (file: string, size: number, fonts?: Record<string, FontReport>
   // Transparent lyric video (converted by ECS) — attached to a song as Video Lirik
   alpha: /\.alpha\.webm$/i.test(file),
   clip: /\.alpha\.webm$/i.test(file) ? clipInfoOf(mediaDir(), file) : null,
+  // ...and its stacked H.264 stream for the output player (null = not made yet → the output plays the webm)
+  stack: (() => {
+    const st = /\.alpha\.webm$/i.test(file) ? stackInfoOf(mediaDir(), file) : null
+    return st ? { url: mediaFileUrl(stackFile(file)), fps: st.fps, frames: st.frames, indexed: !!st.offsets?.length } : null
+  })(),
   // PDF made from a PPTX: fonts that were lent / replaced / missing during the conversion
   fonts: fonts?.[file] ?? null,
 })
@@ -25,11 +30,27 @@ export async function GET() {
     const dir = mediaDir()
     if (!existsSync(dir)) return NextResponse.json({ files: [] })
     const fonts = (() => { try { return fontReports() } catch { return {} } })()
-    const files = readdirSync(dir)
+    const names = readdirSync(dir)
+    // notes / stacked streams of lyric clips deleted by an older version (it left them behind)
+    const present = new Set(names)
+    for (const n of names) {
+      const base = n.match(/^(.+\.alpha\.webm)\.(?:json|stack\.h264|stack\.json)$/)?.[1]
+      if (base && !present.has(base) && !jobFor(base) && !names.some(x => x === `${base}.part`)) {
+        try { unlinkSync(join(dir, n)) } catch { /* in use: next time */ }
+      }
+    }
+    const files = names
       .filter(n => mediaKind(n))
       .map(n => ({ n, st: statSync(join(dir, n)) }))
       .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)
       .map(({ n, st }) => describe(n, st.size, fonts))
+    for (const f of files) if (f.stack && !f.stack.indexed) ensureStackIndex(dir, f.file)
+    // Lyric clips from before the stacked format: make their output stream in the background
+    const ff = files.some(f => f.alpha && !f.stack) ? await resolveFfmpeg() : null
+    if (ff) {
+      const limits = getServerSettings().performance.video
+      for (const f of files) if (f.alpha && !f.stack && !f.job) enqueueStack(ff, dir, f.file, limits)
+    }
     return NextResponse.json({ files })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
